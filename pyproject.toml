@@ -1,0 +1,26 @@
+[project]
+name = "mono-varta"
+version = "0.1.0"
+description = "Monobank Transaction Analytics — webhook receiver and reporting service"
+requires-python = ">=3.13"
+dependencies = [
+    "flask==3.1.1",
+    "flask-sqlalchemy==3.1.1",
+    "flask-migrate==4.1.0",
+    "python-dotenv==1.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pre-commit==4.2.0",
+    "black==25.1.0",
+    "flake8==7.2.0",
+]
+
+[tool.black]
+line-length = 120
+target-version = ["py313"]
+
+[tool.flake8]
+max-line-length = 120
+exclude = [".venv", "__pycache__", "migrations"]
