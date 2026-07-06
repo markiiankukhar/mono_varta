@@ -1,1 +1,1 @@
-from src.models.user import User  # noqa: F401
+# Import models here so Alembic/Flask-Migrate can detect them.
