@@ -24,4 +24,9 @@ def fetch_statement(token: str, account: str, date_from: datetime = None, date_t
 
 
 def fetch_client_info(token):
-    pass
+    url = "https://api.monobank.ua/personal/client-info"
+    header = {"X-Token": token}
+
+    response = requests.get(url, headers=header)
+
+    return response.json()
