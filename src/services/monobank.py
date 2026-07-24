@@ -1,27 +1,48 @@
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import requests
 
 MONOBANK_BASE_URL = "https://api.monobank.ua"
 MAX_RANGE_SECONDS = 2682000  # 31 days + 1 hour, Monobank hard limit
-RATE_LIMIT_SECONDS = 1      # max 1 request per 60 seconds
+RATE_LIMIT_SECONDS = 60  # max 1 request per 60 seconds
+
 
 def fetch_statement(token: str, account: str, date_from: datetime = None, date_to: datetime = None) -> list[dict]:
-    """Fetch a single statement batch from Monobank (max 31 days + 1h range)."""
+    """Fetch statements from Monobank from the beginning of the year up to NOW."""
+    now = datetime.now()
+    # Початок: 1 січня поточного року (00:00:00)
+    start_date = date_from or datetime(now.year, 1, 1, 0, 0, 0)
+    # Кінець: Момент запуску програми (зараз)
+    end_date = date_to or now
 
-    start = datetime(2026, 5, 1, 0, 0, 0)
-    end = datetime(2026, 5, 31, 23, 59, 59)
+    all_transactions = []
+    current_start = start_date
 
-    ts_from = int(start.timestamp())
-    ts_to = int(end.timestamp())
+    # Проходимо від 1 січня до моменту запуску інтервалами по 30 днів
+    while current_start < end_date:
+        current_end = min(current_start + timedelta(days=30), end_date)
 
-    url = f"{MONOBANK_BASE_URL}/personal/statement/{account}/{ts_from}/{ts_to}"
+        ts_from = int(current_start.timestamp())
+        ts_to = int(current_end.timestamp())
 
-    headers = {"X-Token": token}
-    response = requests.get(url, headers=headers, timeout=30)
-    response.raise_for_status()
-    return response.json()
+        url = f"{MONOBANK_BASE_URL}/personal/statement/{account}/{ts_from}/{ts_to}"
+        headers = {"X-Token": token}
 
+        response = requests.get(url, headers=headers, timeout=30)
+        response.raise_for_status()
+
+        batch = response.json()
+        if batch:
+            all_transactions.extend(batch)
+
+        # Переходимо до наступного інтервалу
+        current_start = current_end + timedelta(seconds=1)
+
+        # Робимо паузу тільки якщо попереду є ще один запит
+        if current_start < end_date:
+            time.sleep(RATE_LIMIT_SECONDS)
+
+    return all_transactions
 
 def fetch_client_info(token):
     url = "https://api.monobank.ua/personal/client-info"
