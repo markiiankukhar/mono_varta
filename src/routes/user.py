@@ -1,98 +1,119 @@
-from flask import Blueprint, jsonify, request
-from src.database import db
-from src.models import User, Transaction, Jar, Account
-from src.services.monobank import fetch_statement
-from src.services.monobank import fetch_client_info
+"""User routes — CRUD endpoints for user management."""
+
 from datetime import datetime, timezone
+from http import HTTPStatus
+
+from flask import Blueprint, current_app, request
+
+from src.database import db
+from src.models import Account, Jar, Transaction, User
+from src.services.monobank import MonobankAPIError
+from src.utils.responses import error_response, handle_errors, success_response
 
 users_bp = Blueprint("users", __name__, url_prefix="/api/users")
 
+
+# TODO [IMPROVEMENT]: Extract business logic to src/services/user_service.py
+# Routes should only: parse request → validate → call service → return response.
+
+
 @users_bp.route("", methods=["POST"])
+@handle_errors
 def create_user():
-    # 1. Create user using SQLAlchemy (you can create separate function in services directory)
+    """Create a new user by validating their Monobank token."""
     data = request.get_json()
+    if not data:
+        return error_response("Request body must be JSON", code="INVALID_BODY", status_code=HTTPStatus.BAD_REQUEST)
+
     email = data.get("email")
     token = data.get("mono_token")
 
-    # TODO: 2 - retrieve client-info /personal/client-info (https://api.monobank.ua/docs/index.html#tag/Kliyentski-personalni-dani/paths/~1personal~1client-info/get)
-    client_data = fetch_client_info(token)
+    if not email or not token:
+        return error_response(
+            "Both 'email' and 'mono_token' are required",
+            code="VALIDATION_ERROR",
+            status_code=HTTPStatus.BAD_REQUEST,
+        )
+
+    # TODO [IMPROVEMENT]: Validate email format + check if user already exists.
+
+    # Monobank errors are only relevant here, so we catch them locally.
+    # No need to put this in the generic @handle_errors decorator.
+    monobank = current_app.monobank
+    try:
+        client_data = monobank.get_client_info(token)
+    except MonobankAPIError as e:
+        # Map Monobank errors to client-facing responses:
+        # 403 = invalid token (user's fault → 400)
+        # anything else = Monobank is down (not our fault → 502)
+        if e.status_code == HTTPStatus.FORBIDDEN:
+            return error_response("Invalid Monobank token", code="INVALID_TOKEN", status_code=HTTPStatus.BAD_REQUEST)
+        return error_response(e.message, code="EXTERNAL_SERVICE_ERROR", status_code=HTTPStatus.BAD_GATEWAY)
+
     client_id = client_data.get("clientId")
     mono_name = client_data.get("name", "")
 
+    # TODO [IMPROVEMENT]: Use split(maxsplit=1) for names with patronymics.
     name_parts = mono_name.split(" ")
-    if len(name_parts) == 2:
-        first_name = name_parts[0]
-        last_name = name_parts[1]
-    else:
-        first_name = ""
-        last_name = ""
+    first_name = name_parts[0] if len(name_parts) >= 2 else ""
+    last_name = name_parts[1] if len(name_parts) >= 2 else ""
 
-    # TODO: 3 - store fetched information in User table
     user = User(
         email=email,
         monobank_token=token,
         client_id=client_id,
         first_name=first_name,
-        last_name=last_name
+        last_name=last_name,
     )
     db.session.add(user)
     db.session.flush()
 
-    # TODO: 4 - store all jar from client-info response
-    # for jar in jars:
-    #     jar = Jar(....)
-    #     db.session.add(jar)
-    # db.session.commit()
-    jars = client_data.get("jars", [])
-    for jar_data in jars:
-        jar = Jar(
+    # Create jars
+    for jar_data in client_data.get("jars", []):
+        db.session.add(Jar(
             jar_id=jar_data.get("id"),
             user_id=user.id,
             title=jar_data.get("title"),
             description=jar_data.get("description"),
             currency_code=jar_data.get("currencyCode"),
             balance=jar_data.get("balance", 0),
-            goal=jar_data.get("goal", 0)
-        )
-        db.session.add(jar)
-    db.session.commit()
+            goal=jar_data.get("goal", 0),
+        ))
 
-    # TODO: 5 - store all account from client-info response
-    # for account in accounts:
-    #     account = Account(....)
-    #     db.session.add(account)
-    # db.session.commit()
-    accounts = client_data.get("accounts", [])
-    for account_data in accounts:
-        account = Account(
+    # Create accounts
+    for account_data in client_data.get("accounts", []):
+        db.session.add(Account(
             account_id=account_data.get("id"),
             user_id=user.id,
             currency_code=account_data.get("currencyCode"),
             balance=account_data.get("balance", 0),
             credit_limit=account_data.get("creditLimit", 0),
             type=account_data.get("type"),
-            iban=account_data.get("iban")
-        )
-        db.session.add(account)
+            iban=account_data.get("iban"),
+        ))
+
+    # Single commit — atomic: either user + jars + accounts all saved, or nothing.
     db.session.commit()
 
-    print(accounts)
-    # TODO: 6 - store all transaction for each account
-    # Отримуємо об'єкти створених акаунтів з нашої БД, щоб мати доступ до db_account.id
+    # Fetch transactions for all accounts.
+    # TODO [PERFORMANCE]: Move to background task — blocks for minutes with time.sleep(60).
     db_accounts = Account.query.filter_by(user_id=user.id).all()
 
     for db_account in db_accounts:
-        # Для запиту в Monobank використовуємо монобанкувський account_id
-        transactions_data = fetch_statement(token, db_account.account_id)
+        try:
+            transactions_data = monobank.get_statements(token, db_account.account_id)
+        except MonobankAPIError as e:
+            # If statement fetch fails for one account, log and continue with others.
+            current_app.logger.warning(f"Failed to fetch statements for account {db_account.account_id}: {e}")
+            continue
 
+        # TODO [PERFORMANCE]: Use bulk_insert_mappings() instead of loop.
         for tx in transactions_data:
             raw_time = tx.get("time")
             tx_time = datetime.fromtimestamp(raw_time, tz=timezone.utc) if raw_time else None
 
-            transaction = Transaction(
-                # Зв'язуємо з первинним ключем нашої таблиці accounts:
+            db.session.add(Transaction(
                 account_id=db_account.id,
-
                 transaction_id=tx.get("id"),
                 transaction_time=tx_time,
                 description=tx.get("description"),
@@ -100,7 +121,6 @@ def create_user():
                 currency_code=tx.get("currencyCode"),
                 balance=tx.get("balance"),
                 mcc=tx.get("mcc"),
-                # Заповнюємо інші поля за наявностІ
                 original_amount=tx.get("originalAmount"),
                 hold=tx.get("hold", False),
                 comment=tx.get("comment"),
@@ -108,133 +128,104 @@ def create_user():
                 invoice_id=tx.get("invoiceId"),
                 counter_edrpou=tx.get("counterEdrpou"),
                 counter_iban=tx.get("counterIban"),
-                counter_name=tx.get("counterName")
-            )
-            db.session.add(transaction)
+                counter_name=tx.get("counterName"),
+            ))
 
     db.session.commit()
-    return jsonify({"status": "success", "user_id": user.id}), 201 #це спеціальна функція Flask. Вона бере звичайний Python-словник {"status": "success", ...} і перетворює його на текстовий формат JSON
+
+    return success_response(
+        data={"user_id": user.id, "email": user.email},
+        message="User created successfully",
+        status_code=HTTPStatus.CREATED,
+    )
 
 
-# @users_bp.route("/<id:int>", methods=["GET"])
-# def get_user(id):
-#     """
-#     TODO: return user info + jars + accounts
-#     {
-#         "first_name: "fsdfad",
-#         "email: "fsdfad",
-#         "last_name: "fsdfad",
-#         "accounts": [{....}],
-#         "jars": [{...}],
-#     """
 @users_bp.route("/<int:requested_id>", methods=["GET"])
-def get_user(requested_id):
-    # Шукаємо користувача за його ID
+@handle_errors
+def get_user(requested_id: int):
+    """Get user profile with accounts and jars."""
+    # TODO [PERFORMANCE]: Use joinedload() for single-query fetch (requires model relationships).
     user = User.query.get_or_404(requested_id, description="User not found")
 
-    # Робимо прямий запит у таблицю 'jars':
-    # "Дай усі банки, де user_id дорівнює id нашого користувача"
     user_jars = Jar.query.filter_by(user_id=user.id).all()
-
-    # Робимо прямий запит у таблицю 'accounts':
-    # "Дай усі рахунки, де user_id дорівнює id нашого користувача"
     user_accounts = Account.query.filter_by(user_id=user.id).all()
 
-    # Трансформуємо об'єкти банок у список словників для JSON
-    jars_data = []
-    for jar in user_jars:
-        jars_data.append({
+    # TODO [IMPROVEMENT]: Add to_dict() methods to models to avoid this repetition.
+    jars_data = [
+        {
             "id": jar.id,
             "jar_id": jar.jar_id,
             "title": jar.title,
             "description": jar.description,
             "currency_code": jar.currency_code,
             "balance": jar.balance,
-            "goal": jar.goal
-        })
+            "goal": jar.goal,
+        }
+        for jar in user_jars
+    ]
 
-    # Трансформуємо об'єкти рахунків у список словників для JSON
-    accounts_data = []
-    for account in user_accounts:
-        accounts_data.append({
-            "id": account.id,
-            "account_id": account.account_id,
-            "currency_code": account.currency_code,
-            "balance": account.balance,
-            "credit_limit": account.credit_limit,
-            "type": account.type,
-            "iban": account.iban
-        })
+    accounts_data = [
+        {
+            "id": acc.id,
+            "account_id": acc.account_id,
+            "currency_code": acc.currency_code,
+            "balance": acc.balance,
+            "credit_limit": acc.credit_limit,
+            "type": acc.type,
+            "iban": acc.iban,
+        }
+        for acc in user_accounts
+    ]
 
-    return jsonify({
+    return success_response(data={
         "id": user.id,
         "email": user.email,
         "first_name": user.first_name,
         "last_name": user.last_name,
         "accounts": accounts_data,
-        "jars": jars_data
-    }), 200
+        "jars": jars_data,
+    })
 
-# @users_bp.route("/<id:int>", methods=["PATCH"])
-# def get_user(id):
-#     """
-#     TODO: update user first name, last name, email
+
 @users_bp.route("/<int:requested_id>", methods=["PATCH"])
-def update_user(requested_id):
-    # Шукаємо користувача за його ID
-    person = User.query.get_or_404(requested_id, description="User not found")
-    # Отримуємо JSON з тіла запиту (Body)
+@handle_errors
+def update_user(requested_id: int):
+    """Partially update user info (first_name, last_name, email)."""
+    user = User.query.get_or_404(requested_id, description="User not found")
     data = request.get_json() or {}
-    # Оновлюємо значення, якщо вони були передані у запиті
+
+    # TODO [SECURITY]: Whitelist fields + validate email uniqueness.
     if "first_name" in data:
-        person.first_name = data["first_name"]
-
+        user.first_name = data["first_name"]
     if "last_name" in data:
-        person.last_name = data["last_name"]
-
+        user.last_name = data["last_name"]
     if "email" in data:
-        person.email = data["email"]
+        user.email = data["email"]
 
     db.session.commit()
-    # Повертаємо оновлені дані
-    return jsonify({
-        "id": person.id,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "email": user.email,
-        "message": "User updated successfully"
-    }), 200
 
-# @users_bp.route("/<id:int>", methods=["DELETE"])
-# def delete_user(id):
-#     """
-#     TODO: delete users with cascade
-#     /api/users/12341234
-#     """
+    return success_response(
+        data={"id": user.id, "first_name": user.first_name, "last_name": user.last_name, "email": user.email},
+        message="User updated successfully",
+    )
+
+
 @users_bp.route("/<int:requested_id>", methods=["DELETE"])
-def delete_user(requested_id):
-    # Шукаємо користувача за його ID
-    person = User.query.get_or_404(requested_id, description="User not found")
+@handle_errors
+def delete_user(requested_id: int):
+    """Delete user and all related data."""
+    user = User.query.get_or_404(requested_id, description="User not found")
 
-    # Знаходимо всі рахунки користувача
-    user_accounts = Account.query.filter_by(user_id=person.id).all()
-    account_ids = [account.id for account in user_accounts]
+    # TODO [IMPROVEMENT]: With cascade relationships this becomes just db.session.delete(user).
+    user_accounts = Account.query.filter_by(user_id=user.id).all()
+    account_ids = [acc.id for acc in user_accounts]
 
-    # Видаляємо всі транзакції, які належать рахункам
     if account_ids:
         Transaction.query.filter(Transaction.account_id.in_(account_ids)).delete(synchronize_session=False)
 
-    # Видаляємо всі рахунки користувача
-    Account.query.filter_by(user_id=person.id).delete(synchronize_session=False)
-
-    # Видаляємо всі банки користувача
-    Jar.query.filter_by(user_id=person.id).delete(synchronize_session=False)
-
-    # Видаляємо самого користувача
-    db.session.delete(person)
-
+    Account.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    Jar.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    db.session.delete(user)
     db.session.commit()
 
-    return jsonify({
-        "message": f"User with id {requested_id} and all related data deleted successfully"
-    }), 200
+    return success_response(message=f"User {requested_id} deleted successfully")
