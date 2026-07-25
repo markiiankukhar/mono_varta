@@ -127,18 +127,114 @@ def create_user():
 #         "accounts": [{....}],
 #         "jars": [{...}],
 #     """
-#
-#
+@users_bp.route("/<int:requested_id>", methods=["GET"])
+def get_user(requested_id):
+    # Шукаємо користувача за його ID
+    user = User.query.get_or_404(requested_id, description="User not found")
+
+    # Робимо прямий запит у таблицю 'jars':
+    # "Дай усі банки, де user_id дорівнює id нашого користувача"
+    user_jars = Jar.query.filter_by(user_id=user.id).all()
+
+    # Робимо прямий запит у таблицю 'accounts':
+    # "Дай усі рахунки, де user_id дорівнює id нашого користувача"
+    user_accounts = Account.query.filter_by(user_id=user.id).all()
+
+    # Трансформуємо об'єкти банок у список словників для JSON
+    jars_data = []
+    for jar in user_jars:
+        jars_data.append({
+            "id": jar.id,
+            "jar_id": jar.jar_id,
+            "title": jar.title,
+            "description": jar.description,
+            "currency_code": jar.currency_code,
+            "balance": jar.balance,
+            "goal": jar.goal
+        })
+
+    # Трансформуємо об'єкти рахунків у список словників для JSON
+    accounts_data = []
+    for account in user_accounts:
+        accounts_data.append({
+            "id": account.id,
+            "account_id": account.account_id,
+            "currency_code": account.currency_code,
+            "balance": account.balance,
+            "credit_limit": account.credit_limit,
+            "type": account.type,
+            "iban": account.iban
+        })
+
+    return jsonify({
+        "id": user.id,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "accounts": accounts_data,
+        "jars": jars_data
+    }), 200
+
 # @users_bp.route("/<id:int>", methods=["PATCH"])
 # def get_user(id):
 #     """
 #     TODO: update user first name, last name, email
-#     """
-#
-#
+@users_bp.route("/<int:requested_id>", methods=["PATCH"])
+def update_user(requested_id):
+    # Шукаємо користувача за його ID
+    person = User.query.get_or_404(requested_id, description="User not found")
+    # Отримуємо JSON з тіла запиту (Body)
+    data = request.get_json() or {}
+    # Оновлюємо значення, якщо вони були передані у запиті
+    if "first_name" in data:
+        person.first_name = data["first_name"]
+
+    if "last_name" in data:
+        person.last_name = data["last_name"]
+
+    if "email" in data:
+        person.email = data["email"]
+
+    db.session.commit()
+    # Повертаємо оновлені дані
+    return jsonify({
+        "id": person.id,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "message": "User updated successfully"
+    }), 200
+
 # @users_bp.route("/<id:int>", methods=["DELETE"])
 # def delete_user(id):
 #     """
 #     TODO: delete users with cascade
 #     /api/users/12341234
 #     """
+@users_bp.route("/<int:requested_id>", methods=["DELETE"])
+def delete_user(requested_id):
+    # Шукаємо користувача за його ID
+    person = User.query.get_or_404(requested_id, description="User not found")
+
+    # Знаходимо всі рахунки користувача
+    user_accounts = Account.query.filter_by(user_id=person.id).all()
+    account_ids = [account.id for account in user_accounts]
+
+    # Видаляємо всі транзакції, які належать рахункам
+    if account_ids:
+        Transaction.query.filter(Transaction.account_id.in_(account_ids)).delete(synchronize_session=False)
+
+    # Видаляємо всі рахунки користувача
+    Account.query.filter_by(user_id=person.id).delete(synchronize_session=False)
+
+    # Видаляємо всі банки користувача
+    Jar.query.filter_by(user_id=person.id).delete(synchronize_session=False)
+
+    # Видаляємо самого користувача
+    db.session.delete(person)
+
+    db.session.commit()
+
+    return jsonify({
+        "message": f"User with id {requested_id} and all related data deleted successfully"
+    }), 200
