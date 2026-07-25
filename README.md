@@ -51,62 +51,17 @@ The server starts at http://127.0.0.1:5000
   - Delete user + cascade delete accounts, transactions, jars
 
 #### Accounts Management
-- [ ] `GET /api/users/{user_id}/accounts` — List user's Monobank accounts
-  - Return: accounts with current balance, type, currency, IBAN
-  
-- [ ] `POST /api/users/{user_id}/sync` — Sync accounts from Monobank
-  - Fetch latest account info (balance, credit limit, type)
-  - Update local account records
-  - Return: sync status and updated accounts
-  
 - [ ] `GET /api/accounts/{account_id}` — Get account details
-  - Return: balance, type, currency, transactions count, last sync time
-
-#### Transactions
-- [ ] `GET /api/accounts/{account_id}/transactions` — List transactions
-  - Query params: `date_from`, `date_to`, `category`, `min_amount`, `max_amount`, `limit`, `offset`
-  - Return: paginated transaction list with merchant info, MCC, cashback
-  - Data source: Monobank `/personal/statement/{account}/{from}/{to}`
-  
-- [ ] `POST /api/accounts/{account_id}/sync-transactions` — Sync transactions for date range
-  - Query params: `date_from`, `date_to` (defaults to last 31 days)
-  - Handle Monobank's 31-day + 1hr max range (split into batches if needed)
-  - Fetch + insert/update transactions (upsert by Monobank transaction id)
-  - Return: count of new/updated transactions
-  
-- [ ] `GET /api/accounts/{account_id}/stats` — Transaction statistics
-  - Return: monthly spending by category, top merchants, avg transaction size
-  - Query params: `date_from`, `date_to`, `group_by` (day/week/month)
+  - Return: account information, transactions count, last transaction time
 
 #### Jars (Savings Goals — Read-only from Monobank)
-- [ ] `GET /api/users/{user_id}/jars` — List all jars
-  - Return: list of jars with balance, goal, progress
-  - Data from Monobank `/personal/client-info` (fetched during sync)
-  
-- [ ] `GET /api/users/{user_id}/jars/{jar_id}` — Get jar details
-  - Return: jar info with balance, goal, progress percent
-  
-- [ ] `POST /api/users/{user_id}/sync-jars` — Sync jars from Monobank
-  - Fetch latest jar info (balance, goals)
-  - Upsert jar records in DB
-  - Return: sync status and updated jars
+- [ ] `GET /api/jars/{jar_id}` — Get jar details
+  - Return: jar information, progress percent, last top up time, last top up value
 
-#### Analytics & Insights
-- [ ] `GET /api/accounts/{account_id}/categories` — Get MCC categories
-  - Return: list of transaction categories with spending totals
-  - Query params: `date_from`, `date_to`
-  
-- [ ] `GET /api/users/{user_id}/spending-trends` — Spending trends
-  - Return: month-over-month comparison, category breakdown
-  - Query params: `months` (default 6)
-  
-- [ ] `GET /api/users/{user_id}/budget-analysis` — Budget vs actual (jar-based)
-  - Return: progress towards each jar goal, spending velocity
-  
-- [ ] `GET /api/accounts/{account_id}/merchants` — Top merchants
-  - Return: merchants by total spending, frequency
-  - Query params: `limit`, `date_from`, `date_to`
-
+#### Transactions
+- [ ] `GET /api/accounts/{account_id}/transactions?date_from=2026-01-01&date_to=2026-02-01` — List transactions
+  - Query params: `date_from`, `date_to`, `mcc`, `limit`, `offset`
+  - Return: paginated transaction list 
 ---
 
 ## Background Jobs
