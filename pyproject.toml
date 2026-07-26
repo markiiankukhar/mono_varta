@@ -19,6 +19,11 @@ dev = [
     "black==25.1.0",
     "flake8==7.2.0",
 ]
+test = [
+    "pytest==8.3.5",
+    "pytest-cov==6.1.1",
+    "factory-boy==3.3.3",
+]
 
 [tool.black]
 line-length = 120
@@ -27,3 +32,13 @@ target-version = ["py313"]
 [tool.flake8]
 max-line-length = 120
 exclude = [".venv", "__pycache__", "migrations"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short --strict-markers"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "integration: marks integration tests that require external services",
+]

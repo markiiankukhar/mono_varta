@@ -109,6 +109,55 @@ uv export --frozen --no-dev --no-hashes -o requirements.txt
 docker compose build
 ```
 
+## Testing
+
+```bash
+# Install test dependencies
+uv sync --extra test
+
+# Run all tests
+uv run pytest
+
+# Run with verbose output
+uv run pytest -v
+
+# Run a specific test file
+uv run pytest tests/routes/test_users.py
+
+# Run a specific test class or method
+uv run pytest tests/routes/test_users.py::TestGetUser
+uv run pytest tests/routes/test_users.py::TestGetUser::test_get_user_returns_profile
+
+# Run with coverage report
+uv run pytest --cov=src --cov-report=term-missing
+
+# Skip test stubs (run only implemented tests)
+uv run pytest -m "not skip"
+
+# Run only tests marked as slow
+uv run pytest -m slow
+```
+
+### Test Structure
+
+```
+tests/
+├── conftest.py              # Shared fixtures (app, db, client, session)
+├── factories.py             # Factory Boy factories for test data generation
+├── routes/
+│   ├── test_users.py        # User endpoint tests (GET implemented, others stubbed)
+│   └── test_accounts.py     # Account/jar/transaction endpoint stubs
+└── services/
+    └── test_monobank.py     # MonobankService unit test stubs
+```
+
+### Writing New Tests
+
+1. Use factories to create test data (not raw SQL or manual object creation)
+2. Each test gets a fresh in-memory database — no cleanup needed
+3. Use `pytest.mark.skip(reason="...")` for test stubs that aren't implemented yet
+4. Mark slow/integration tests with `@pytest.mark.slow` or `@pytest.mark.integration`
+
 ## API Endpoints
 
 #### Users

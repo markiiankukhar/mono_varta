@@ -97,6 +97,29 @@ class Config:
     MONOBANK_RATE_LIMIT_SECONDS = int(os.environ.get("MONOBANK_RATE_LIMIT", "60"))
     MONOBANK_REQUEST_TIMEOUT = int(os.environ.get("MONOBANK_TIMEOUT", "30"))
 
+
+class TestingConfig(Config):
+    """Configuration for running tests.
+
+    Key differences from base Config:
+    - TESTING=True enables Flask test mode (better error propagation)
+    - In-memory SQLite for fast, isolated tests (no leftover data between runs)
+    - Monobank rate limit disabled (no sleep() in tests)
+    - Celery tasks execute synchronously (no need for Redis/worker during tests)
+    """
+
+    TESTING = True
+    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+
+    # Disable rate limiting so tests run instantly
+    MONOBANK_RATE_LIMIT_SECONDS = 0
+    MONOBANK_REQUEST_TIMEOUT = 5
+    MONOBANK_BASE_URL = "http://mock-monobank"
+
+    # Celery: execute tasks eagerly (synchronously) during tests
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_EAGER_PROPAGATES = True
+
     # !TODO [SECURITY]: Add encryption key for sensitive data (e.g., monobank tokens).
     # This key will be used by Fernet to encrypt/decrypt tokens before storing in DB.
     # Generate once with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
