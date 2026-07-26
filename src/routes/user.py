@@ -95,8 +95,26 @@ def create_user():
     # Single commit — atomic: either user + jars + accounts all saved, or nothing.
     db.session.commit()
 
-    # Fetch transactions for all accounts.
-    # TODO [PERFORMANCE]: Move to background task — blocks for minutes with time.sleep(60).
+    # TODO [CELERY]: Replace the synchronous transaction fetch below with a background task.
+    # Currently this blocks the HTTP response for minutes (rate-limited API calls with sleep(60)).
+    # After implementing src/tasks/sync.py, replace everything below with:
+    #
+    #   from src.tasks.sync import sync_transactions
+    #
+    #   # Trigger background fetch for each account (non-blocking, returns immediately)
+    #   db_accounts = Account.query.filter_by(user_id=user.id).all()
+    #   for db_account in db_accounts:
+    #       sync_transactions.delay(account_id=db_account.id)
+    #
+    #   return success_response(
+    #       data={"user_id": user.id, "email": user.email},
+    #       message="User created. Transactions are being synced in the background.",
+    #       status_code=HTTPStatus.CREATED,
+    #   )
+    #
+    # The user gets an instant response, and transactions appear in DB within minutes.
+
+    # ─── Synchronous fetch (temporary, remove after implementing Celery task) ───
     db_accounts = Account.query.filter_by(user_id=user.id).all()
 
     for db_account in db_accounts:
@@ -107,7 +125,9 @@ def create_user():
             current_app.logger.warning(f"Failed to fetch statements for account {db_account.account_id}: {e}")
             continue
 
-        # TODO [PERFORMANCE]: Use bulk_insert_mappings() instead of loop.
+        # TODO [CELERY]: Move this bulk insert logic into sync_transactions task.
+        # Use db.session.bulk_insert_mappings(Transaction, [...]) for better performance
+        # when inserting hundreds of transactions at once.
         for tx in transactions_data:
             raw_time = tx.get("time")
             tx_time = datetime.fromtimestamp(raw_time, tz=timezone.utc) if raw_time else None
@@ -144,7 +164,7 @@ def create_user():
 @handle_errors
 def get_user(requested_id: int):
     """Get user profile with accounts and jars."""
-    # TODO [PERFORMANCE]: Use joinedload() for single-query fetch (requires model relationships).
+    # TODO [IMPROVEMENT]: Use joinedload() for single-query fetch (requires model relationships).
     user = User.query.get_or_404(requested_id, description="User not found")
 
     user_jars = Jar.query.filter_by(user_id=user.id).all()

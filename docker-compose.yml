@@ -1,0 +1,139 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Docker Compose — runs the entire Mono Varta stack with one command:
+#   docker compose up
+#
+# What is Docker Compose?
+#   A tool that runs multiple containers (services) together.
+#   Instead of starting each service manually, you define them all here
+#   and Docker Compose handles networking, dependencies, and startup order.
+#
+# Services in this file:
+#   1. web          — Flask API server (handles HTTP requests)
+#   2. celery_worker — Celery worker (executes background tasks)
+#   3. celery_beat  — Celery beat (schedules periodic tasks, like a cron job)
+#   4. redis        — Redis (message broker + result backend for Celery)
+#   5. db           — PostgreSQL (main database)
+#
+# Architecture:
+#   [Browser/Client]
+#         ↓
+#       [web] ──→ [db] (PostgreSQL)
+#         ↓
+#      [redis]
+#         ↓
+#   [celery_worker] ──→ [db]
+#         ↑
+#   [celery_beat] (sends periodic tasks to redis)
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ─── PostgreSQL Database ───────────────────────────────────────────────────
+  # Stores all application data (users, accounts, transactions, jars).
+  # Data is persisted in a Docker volume so it survives container restarts.
+  db:
+    image: postgres:16-alpine  # Alpine = smaller image size
+    environment:
+      POSTGRES_DB: mono_varta
+      POSTGRES_USER: mono_varta
+      POSTGRES_PASSWORD: mono_varta  # Change in production! (use .env file)
+    ports:
+      - "5433:5432"  # Expose on 5433 to host (avoids conflict if local PostgreSQL runs on 5432)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data  # Persist data between restarts
+    healthcheck:
+      # Docker checks if PostgreSQL is ready before starting dependent services
+      test: ["CMD-SHELL", "pg_isready -U mono_varta"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis (Message Broker) ────────────────────────────────────────────────
+  # Redis acts as the "mailbox" between Flask and Celery workers.
+  # When Flask calls task.delay(), the message goes to Redis.
+  # Celery workers listen to Redis and pick up messages to execute.
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"  # Expose to host for debugging (redis-cli)
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─── Flask Web Server ──────────────────────────────────────────────────────
+  # The main API server. Handles HTTP requests from clients.
+  # Uses the same Docker image as Celery (built from our Dockerfile).
+  web:
+    build: .  # Build image from Dockerfile in current directory
+    command: flask --app src:create_app run --host 0.0.0.0 --debug
+    ports:
+      - "5000:5000"  # Access API at http://localhost:5000
+    environment:
+      - DATABASE_URL=postgresql://mono_varta:mono_varta@db:5432/mono_varta
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - SECRET_KEY=dev-secret-key-change-in-production
+    volumes:
+      # Mount source code into the container for live reload.
+      # Why? So you can edit code on your machine and see changes immediately
+      # (Flask's --debug mode auto-reloads on file changes).
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy  # Wait for PostgreSQL to be ready
+      redis:
+        condition: service_healthy  # Wait for Redis to be ready
+
+  # ─── Celery Worker ─────────────────────────────────────────────────────────
+  # Runs background tasks (sync_user_accounts, sync_transactions, etc.)
+  # Same code as `web`, but instead of Flask server, it runs Celery worker process.
+  #
+  # --loglevel=info : show task execution logs
+  # -A src:celery   : tell Celery where to find its app instance (src/__init__.py → celery variable)
+  celery_worker:
+    build: .
+    command: celery -A src:celery worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://mono_varta:mono_varta@db:5432/mono_varta
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - SECRET_KEY=dev-secret-key-change-in-production
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ─── Celery Beat (Scheduler) ───────────────────────────────────────────────
+  # Celery Beat is like cron for Celery — it sends tasks at scheduled intervals.
+  # For example: "run sync_transactions every 6 hours".
+  #
+  # Beat does NOT execute tasks itself — it just puts messages into Redis
+  # on a schedule. The worker picks them up and executes.
+  #
+  # Important: Only run ONE beat instance! Multiple beats = duplicate scheduled tasks.
+  celery_beat:
+    build: .
+    command: celery -A src:celery beat --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://mono_varta:mono_varta@db:5432/mono_varta
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - SECRET_KEY=dev-secret-key-change-in-production
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+# ─── Volumes ───────────────────────────────────────────────────────────────────
+# Named volumes persist data between container restarts.
+# Without this, your database would be empty every time you run `docker compose down`.
+volumes:
+  postgres_data:

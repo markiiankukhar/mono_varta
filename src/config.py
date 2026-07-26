@@ -76,6 +76,19 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", "sqlite:///mono_varta.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # ─── Celery Configuration ───
+    # Celery needs a "broker" (message queue) to send tasks to workers.
+    # Redis is the most popular choice — it's fast, simple, and works as both broker AND result backend.
+    #
+    # broker_url: where Celery sends tasks (Redis database 0)
+    # result_backend: where Celery stores task results (Redis database 0)
+    CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
+    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
+
+    # TODO [CELERY]: Consider using a separate Redis database for results (e.g., redis://localhost:6379/1)
+    # to isolate task results from broker messages. This makes it easier to flush results
+    # without affecting pending tasks.
+
     # ─── Monobank API Configuration ───
     # Moved here from services/monobank.py so they can be overridden per environment.
     # Why: In tests, you want RATE_LIMIT=0 (no waiting) and BASE_URL pointing to a mock server.

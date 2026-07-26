@@ -1,0 +1,9 @@
+# Don't copy these into the Docker image.
+# This makes builds faster and prevents conflicts (especially .venv).
+.venv/
+.git/
+.idea/
+__pycache__/
+*.pyc
+instance/
+.env

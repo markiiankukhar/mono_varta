@@ -4,8 +4,20 @@ from flask_migrate import Migrate
 from src.config import Config
 from src.database import db
 from src.services.monobank import MonobankService
+from src.celery_app import make_celery
 
 migrate = Migrate()
+
+# Celery instance — initialized in create_app(), but declared here
+# so other modules can import it: `from src import celery`
+#
+# Why not just create it here directly?
+# Because Celery needs Flask's config (Redis URL, etc.), which is only available
+# after create_app() runs. So we set it to None first, then assign it in create_app().
+#
+# For Celery workers (`celery -A src:celery worker`), we auto-create the app
+# at the bottom of this file so the celery variable is ready at import time.
+celery = None
 
 
 def create_app(config_class=Config):
@@ -16,6 +28,13 @@ def create_app(config_class=Config):
     # Initialize extensions
     db.init_app(app)
     migrate.init_app(app, db)
+
+    # ─── Initialize Celery ───
+    # We create Celery here and store it on the module level so it can be imported
+    # by Celery workers: `celery -A src:celery worker`
+    # This connects Celery to Flask's config (Redis URL, etc.) and app context.
+    global celery
+    celery = make_celery(app)
 
     # Initialize MonobankService with settings from config.
     # Why register it on app? So routes can access it via current_app.monobank.
@@ -71,3 +90,14 @@ def create_app(config_class=Config):
     #     return {"status": "ok"}, 200
 
     return app
+
+
+# ─── Auto-create app for Celery workers ──────────────────────────────────────
+# When Celery starts with: celery -A src:celery worker
+# It imports `celery` from this module. At that point, create_app() hasn't been
+# called yet, so `celery` would be None.
+#
+# This block auto-creates the Flask app (and thus the Celery instance) at import time.
+# It only runs once — subsequent calls to create_app() will reassign the global.
+if celery is None:
+    create_app()

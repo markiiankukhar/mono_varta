@@ -9,6 +9,8 @@ dependencies = [
     "flask-migrate==4.1.0",
     "python-dotenv==1.1.0",
     "requests>=2.34.2",
+    "celery[redis]==5.5.3",
+    "psycopg2-binary==2.9.10",
 ]
 
 [project.optional-dependencies]
