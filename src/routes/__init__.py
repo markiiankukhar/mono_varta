@@ -18,5 +18,10 @@ def register_routes(app: Flask) -> None:
     #     app.register_blueprint(bp)
 
     from src.routes.user import users_bp
-
+    from src.routes.account import account_bp
+    from src.routes.jars import jars_bp
+    from src.routes.transaction import transactions_bp
+    app.register_blueprint(transactions_bp)
     app.register_blueprint(users_bp)
+    app.register_blueprint(account_bp)
+    app.register_blueprint(jars_bp)

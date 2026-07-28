@@ -214,7 +214,7 @@ def update_user(requested_id: int):
     user = User.query.get_or_404(requested_id, description="User not found")
     data = request.get_json() or {}
 
-    # TODO [SECURITY]: Whitelist fields + validate email uniqueness.
+    # TODO [SECURITY]: validate email uniqueness.
     if "first_name" in data:
         user.first_name = data["first_name"]
     if "last_name" in data:
