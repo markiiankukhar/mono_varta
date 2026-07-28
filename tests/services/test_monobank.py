@@ -8,13 +8,13 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from src.services.monobank import MonobankAPIError, MonobankService
+from src.services.monobank_service import MonobankAPIError, MonobankService
 
 
 class TestGetClientInfo:
     """Tests for MonobankService.get_client_info()."""
 
-    @patch("src.services.monobank.requests.get")
+    @patch("src.services.monobank_service.requests.get")
     def test_returns_client_data_on_success(self, mock_get):
         """Should return parsed JSON with clientId, name, accounts, jars."""
         # Arrange: mock a real Monobank /personal/client-info response
@@ -73,7 +73,7 @@ class TestGetClientInfo:
             timeout=5,
         )
 
-    @patch("src.services.monobank.requests.get")
+    @patch("src.services.monobank_service.requests.get")
     def test_raises_error_on_invalid_token(self, mock_get):
         """Should raise MonobankAPIError(403) when token is rejected."""
         # Arrange: Monobank returns 403 with errorDescription

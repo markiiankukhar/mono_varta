@@ -9,9 +9,18 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL", "sqlite:///mono_varta.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # JWT
+    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "jwt-change-me-in-production")
+    JWT_ALGORITHM = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRES = int(os.environ.get("JWT_ACCESS_TOKEN_EXPIRES", 60 * 60 * 24 * 7))  # 7 days
+    JWT_REFRESH_TOKEN_EXPIRES = int(os.environ.get("JWT_REFRESH_TOKEN_EXPIRES", 60 * 60 * 24 * 30))  # 30 days
+
+    # Redis (auth token storage/revocation, separate from Celery broker)
+    REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/1")
+
     # Celery
     CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
-    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://localhost:6379/1")
+    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://localhost:6379/2")
 
     # Monobank API
     MONOBANK_BASE_URL = os.environ.get("MONOBANK_BASE_URL", "https://api.monobank.ua")
@@ -58,6 +67,8 @@ class ProductionConfig(Config):
             raise RuntimeError("SECRET_KEY environment variable is required in production")
         if not os.environ.get("DATABASE_URL"):
             raise RuntimeError("DATABASE_URL environment variable is required in production")
+        if not os.environ.get("JWT_SECRET_KEY"):
+            raise RuntimeError("JWT_SECRET_KEY environment variable is required in production")
 
 
 class TestingConfig(Config):
@@ -65,6 +76,11 @@ class TestingConfig(Config):
 
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+
+    JWT_ACCESS_TOKEN_EXPIRES = 60 * 60  # 1 hour
+    JWT_REFRESH_TOKEN_EXPIRES = 60 * 60 * 24  # 1 day
+    JWT_SECRET_KEY = "test-jwt-secret-not-for-production"
+    REDIS_URL = "redis://localhost:6379/15"
 
     MONOBANK_RATE_LIMIT_SECONDS = 0
     MONOBANK_REQUEST_TIMEOUT = 5

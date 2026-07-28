@@ -6,8 +6,9 @@ from http import HTTPStatus
 from flask import Blueprint, current_app, request
 
 from src.database import db
+from src.middlewares import jwt_required, owner_required
 from src.models import Account, Jar, User
-from src.services.monobank import MonobankAPIError
+from src.services.monobank_service import MonobankAPIError
 from src.tasks.sync import sync_transactions
 from src.utils.responses import error_response, handle_errors, success_response
 from src.utils.webhook import get_callback_url
@@ -18,9 +19,13 @@ EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 
 
 @users_bp.route("", methods=["POST"])
+@jwt_required
 @handle_errors
 def create_user():
-    """Create a new user by validating their Monobank token."""
+    """Create a new user by validating their Monobank token.
+
+    Deprecated: use POST /api/auth/register + POST /api/users/<id>/bank-token instead.
+    """
     # [small-fix]: if field is required - it's better to use ["<field_name>"] instead of .get("<field_name>")
     data = request.get_json()
     if not data:
@@ -114,11 +119,6 @@ def create_user():
     for account in user.accounts:
         sync_transactions.delay(account_id=account.id)
 
-    # [webhook]: Setup webhook for user
-    # After user creation, register webhook with Monobank so we receive real-time transaction updates.
-    #
-    # Steps:
-    # 1. Get callback URL from config: get_callback_url(current_app)
     try:
         callback_url = get_callback_url(current_app)
         current_app.monobank.setup_webhook(user.monobank_token, callback_url)
@@ -129,7 +129,6 @@ def create_user():
         user.monobank_webhook_verified = False
         db.session.commit()
         current_app.logger.error(f"Failed to setup webhook for user {user.id}: {str(e)}")
-    # 2. Call monobank.setup_webhook(user.monobank_token, callback_url)
 
     return success_response(
         data={"user_id": user.id, "email": user.email},
@@ -139,6 +138,8 @@ def create_user():
 
 
 @users_bp.route("/<int:requested_id>", methods=["GET"])
+@jwt_required
+@owner_required
 @handle_errors
 def get_user(requested_id: int):
     """Get user profile with accounts and jars."""
@@ -155,6 +156,8 @@ def get_user(requested_id: int):
 
 
 @users_bp.route("/<int:requested_id>", methods=["PATCH"])
+@jwt_required
+@owner_required
 @handle_errors
 def update_user(requested_id: int):
     """Partially update user info (first_name, last_name, email)."""
@@ -198,6 +201,8 @@ def update_user(requested_id: int):
 
 
 @users_bp.route("/<int:requested_id>", methods=["DELETE"])
+@jwt_required
+@owner_required
 @handle_errors
 def delete_user(requested_id: int):
     """Delete user and all related data."""
@@ -212,7 +217,4 @@ def delete_user(requested_id: int):
     db.session.delete(user)
     db.session.commit()
 
-    return success_response(
-        message=f"User {requested_id} deleted successfully",
-        status_code=HTTPStatus.OK,
-    )
+    return success_response(message=f"User {requested_id} deleted successfully")

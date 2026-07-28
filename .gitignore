@@ -28,6 +28,12 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
+# Celery
+celerybeat-schedule
+celerybeat-schedule.db
+celerybeat.pid
+celeryd.pid
+
 # Database
 *.db
 

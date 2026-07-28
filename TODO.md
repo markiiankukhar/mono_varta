@@ -1,3 +1,0 @@
-- [] Implement security logic for monobank token [monobank-token]
-- [] Fix todo marked as [small-fix]
-- [] Implement webhook endpoint [webhook]

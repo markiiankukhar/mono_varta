@@ -31,7 +31,7 @@ class BaseFactory(factory.alchemy.SQLAlchemyModelFactory):
 class UserFactory(BaseFactory):
     """Factory for creating User instances.
 
-    Generates Ukrainian-style names and Monobank-like token/clientId formats.
+    Generates Ukrainian-style names.
     """
 
     class Meta:
@@ -40,10 +40,6 @@ class UserFactory(BaseFactory):
     first_name = factory.Faker("first_name", locale="uk_UA")
     last_name = factory.Faker("last_name", locale="uk_UA")
     email = factory.LazyAttribute(lambda obj: f"{obj.first_name.lower()}.{obj.last_name.lower()}@test.com")
-    # Real Monobank tokens are ~44 char base64-like strings
-    monobank_token = factory.Sequence(lambda n: f"u3AulkpZFI1lIuGsik6vuPsVWqN7GoWs6o_MO{n:06d}")
-    # Real clientId: short alphanumeric string (e.g., "3MSaMMtczs")
-    client_id = factory.Sequence(lambda n: f"cl{n:08d}")
 
 
 class AccountFactory(BaseFactory):

@@ -7,7 +7,7 @@ from flask_migrate import Migrate
 from src.celery_app import make_celery
 from src.config import Config
 from src.database import db
-from src.services.monobank import MonobankService
+from src.services.monobank_service import MonobankService
 
 migrate = Migrate()
 
@@ -35,6 +35,19 @@ def create_app(config_class=Config):
         timeout=app.config["MONOBANK_REQUEST_TIMEOUT"],
         rate_limit=app.config["MONOBANK_RATE_LIMIT_SECONDS"],
     )
+
+    # ─── Initialize Redis (for JWT refresh token storage) ────────────────────
+    # TODO [AUTH]: Uncomment after installing redis: uv add redis
+    # Pattern is the same as MonobankService — store on app for access via current_app.redis
+    #
+    # import redis
+    # app.redis = redis.Redis.from_url(
+    #     app.config["REDIS_URL"],
+    #     decode_responses=True,  # Return str instead of bytes
+    # )
+    #
+    # For tests: use fakeredis (uv add --extra test fakeredis)
+    # In conftest.py, override app.redis with fakeredis.FakeRedis()
 
     # Import models so Alembic can detect them
     import src.models  # noqa: F401
