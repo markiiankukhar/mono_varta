@@ -31,3 +31,75 @@ class User(db.Model):
 
     def __repr__(self):
         return f"<User {self.id}: {self.email}>"
+
+    # !TODO [SECURITY]: monobank_token is stored as plain text.
+    # Why: If your database is compromised (SQL injection, leaked backup, stolen disk),
+    # the attacker gets all Monobank API tokens and can access users' bank data.
+    #
+    # Solution: Encrypt the token before storing, decrypt when reading.
+    # Use the `cryptography` library (pip install cryptography / add to pyproject.toml).
+    #
+    # ─── Step 1: Generate an encryption key (do this ONCE, store in env var) ───
+    #
+    # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # → produces something like: "gAAAAABhK2..." (store this in ENCRYPTION_KEY env var)
+    #
+    # ─── Step 2: Create a helper module (src/utils/encryption.py) ───
+    #
+    # from cryptography.fernet import Fernet
+    # from flask import current_app
+    #
+    # def get_fernet() -> Fernet:
+    #     """Get Fernet cipher from app config."""
+    #     key = current_app.config["ENCRYPTION_KEY"]
+    #     if not key:
+    #         raise RuntimeError("ENCRYPTION_KEY is not configured")
+    #     return Fernet(key.encode() if isinstance(key, str) else key)
+    #
+    # def encrypt_token(plain_token: str) -> str:
+    #     """Encrypt a token for safe storage in DB."""
+    #     f = get_fernet()
+    #     return f.encrypt(plain_token.encode()).decode()
+    #
+    # def decrypt_token(encrypted_token: str) -> str:
+    #     """Decrypt a token from DB for API calls."""
+    #     f = get_fernet()
+    #     return f.decrypt(encrypted_token.encode()).decode()
+    #
+    # ─── Step 3: Use in your service/route when creating a user ───
+    #
+    # from src.utils.encryption import encrypt_token, decrypt_token
+    #
+    # # When SAVING to DB:
+    # user = User(
+    #     email=email,
+    #     monobank_token=encrypt_token(raw_token),  # encrypted string stored
+    #     ...
+    # )
+    #
+    # # When READING for API call:
+    # plain_token = decrypt_token(user.monobank_token)
+    # client_data = fetch_client_info(plain_token)
+    #
+    # ─── Step 4 (optional): Use SQLAlchemy hybrid property for transparent encrypt/decrypt ───
+    #
+    # from sqlalchemy.ext.hybrid import hybrid_property
+    #
+    # class User(db.Model):
+    #     _monobank_token = db.Column("monobank_token", db.String(500), unique=True, nullable=False)
+    #
+    #     @hybrid_property
+    #     def monobank_token(self) -> str:
+    #         """Decrypt token on read."""
+    #         return decrypt_token(self._monobank_token)
+    #
+    #     @monobank_token.setter
+    #     def monobank_token(self, value: str):
+    #         """Encrypt token on write."""
+    #         self._monobank_token = encrypt_token(value)
+    #
+    # # With this approach, the rest of your code doesn't change at all!
+    # # user.monobank_token = "raw_token"  → auto-encrypted on save
+    # # token = user.monobank_token        → auto-decrypted on read
+    #
+    # Note: Column size changes from 255 to ~500 because encrypted text is longer than original.
