@@ -8,7 +8,7 @@ class Account(db.Model):
     id = db.Column(db.Integer, primary_key=True)
 
     # Foreign Key
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete="CASCADE"), nullable=False)
 
     account_id = db.Column(db.String(50), nullable=False)
     type = db.Column(db.String(20), nullable=False)
@@ -27,7 +27,38 @@ class Account(db.Model):
     updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     # TODO [IMPROVEMENT]: Add relationships with these parameters explained:
-    #
+    user = db.relationship("User", back_populates="accounts")
+    transactions = db.relationship(
+        "Transaction",
+        back_populates="account",
+        lazy="dynamic",
+        cascade="all, delete-orphan",
+    )
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "account_id": self.account_id,
+            "type": self.type,
+            "currency_code": self.currency_code,
+            "iban": self.iban,
+            "balance": self.balance,
+            "credit_limit": self.credit_limit,
+            "cashback_type": self.cashback_type,
+            "masked_pan": self.masked_pan,
+            # Форматування дат у формат ISO 8601
+            "last_sync_time": (
+                self.last_sync_time.isoformat()
+                if self.last_sync_time
+                else None
+            ),
+            "created_at": (
+                self.created_at.isoformat() if self.created_at else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat() if self.updated_at else None
+            ),
+        }
     # ─── back_populates vs backref ───
     # back_populates="user" — tells SQLAlchemy that Account.user and User.accounts are TWO SIDES
     # of the same relationship. You define BOTH sides explicitly (in Account AND in User).
@@ -315,6 +346,8 @@ class Account(db.Model):
     # delete accounts when their user is deleted. Defense in depth.
     #
     # user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete="CASCADE"), nullable=False)
+    def __repr__(self):
+        return f"<Account {self.id}: {self.account_id}>"
 
     __table_args__ = (
         db.UniqueConstraint('user_id', 'account_id', name='uq_user_account_id'),

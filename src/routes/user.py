@@ -54,9 +54,9 @@ def create_user():
     mono_name = client_data.get("name", "")
 
     # TODO [IMPROVEMENT]: Use split(maxsplit=1) for names with patronymics.
-    name_parts = mono_name.split(" ")
-    first_name = name_parts[0] if len(name_parts) >= 2 else ""
-    last_name = name_parts[1] if len(name_parts) >= 2 else ""
+    name_parts = mono_name.strip().split(maxsplit=1)
+    first_name = name_parts[0] if name_parts else ""
+    last_name = name_parts[1] if len(name_parts) > 1 else ""
 
     user = User(
         email=email,
@@ -92,7 +92,6 @@ def create_user():
             iban=account_data.get("iban"),
         ))
 
-    # Single commit — atomic: either user + jars + accounts all saved, or nothing.
     db.session.commit()
 
     # TODO [CELERY]: Replace the synchronous transaction fetch below with a background task.
@@ -165,46 +164,36 @@ def create_user():
 def get_user(requested_id: int):
     """Get user profile with accounts and jars."""
     # TODO [IMPROVEMENT]: Use joinedload() for single-query fetch (requires model relationships).
-    user = User.query.get_or_404(requested_id, description="User not found")
+    user = (
+        User.query.options(
+            joinedload(User.jars),
+            joinedload(User.accounts)
+        )
+        .filter_by(id=requested_id)
+        .first()
+    )
 
-    user_jars = Jar.query.filter_by(user_id=user.id).all()
-    user_accounts = Account.query.filter_by(user_id=user.id).all()
+    if not user:
+        return error_response(
+            message="User not found",
+            code="NOT_FOUND",
+            status_code=HTTPStatus.NOT_FOUND,
+        )
 
     # TODO [IMPROVEMENT]: Add to_dict() methods to models to avoid this repetition.
-    jars_data = [
-        {
-            "id": jar.id,
-            "jar_id": jar.jar_id,
-            "title": jar.title,
-            "description": jar.description,
-            "currency_code": jar.currency_code,
-            "balance": jar.balance,
-            "goal": jar.goal,
-        }
-        for jar in user_jars
-    ]
+    jars_data = [jar.to_dict() for jar in user_jars]
+    accounts_data = [acc.to_dict() for acc in user_accounts]
 
-    accounts_data = [
-        {
-            "id": acc.id,
-            "account_id": acc.account_id,
-            "currency_code": acc.currency_code,
-            "balance": acc.balance,
-            "credit_limit": acc.credit_limit,
-            "type": acc.type,
-            "iban": acc.iban,
+    return success_response(
+        data={
+            "id": user.id,
+            "email": user.email,
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "accounts": accounts_data,
+            "jars": jars_data,
         }
-        for acc in user_accounts
-    ]
-
-    return success_response(data={
-        "id": user.id,
-        "email": user.email,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "accounts": accounts_data,
-        "jars": jars_data,
-    })
+    )
 
 
 @users_bp.route("/<int:requested_id>", methods=["PATCH"])
@@ -213,19 +202,28 @@ def update_user(requested_id: int):
     """Partially update user info (first_name, last_name, email)."""
     user = User.query.get_or_404(requested_id, description="User not found")
     data = request.get_json() or {}
-
-    # TODO [SECURITY]: Whitelist fields + validate email uniqueness.
+    # TODO [SECURITY]: validate email uniqueness.
     if "first_name" in data:
         user.first_name = data["first_name"]
     if "last_name" in data:
         user.last_name = data["last_name"]
+
     if "email" in data:
-        user.email = data["email"]
+        new_email = data["email"]
+
+        existing_user = User.query.filter(User.email == new_email, User.id != requested_id).first()
+        if existing_user:
+            return error_response(
+                message="User with this email already exists",
+                code="USER_ALREADY_EXISTS",
+                status_code=HTTPStatus.CONFLICT,
+            )
+        user.email = new_email
 
     db.session.commit()
 
     return success_response(
-        data={"id": user.id, "first_name": user.first_name, "last_name": user.last_name, "email": user.email},
+        data=user.to_dict(),
         message="User updated successfully",
     )
 
@@ -234,18 +232,18 @@ def update_user(requested_id: int):
 @handle_errors
 def delete_user(requested_id: int):
     """Delete user and all related data."""
-    user = User.query.get_or_404(requested_id, description="User not found")
-
+    user = User.query.filter_by(id=requested_id).first()
+    if not user:
+        return error_response(
+            message="User not found",
+            code="NOT_FOUND",
+            status_code=HTTPStatus.NOT_FOUND,
+        )
     # TODO [IMPROVEMENT]: With cascade relationships this becomes just db.session.delete(user).
-    user_accounts = Account.query.filter_by(user_id=user.id).all()
-    account_ids = [acc.id for acc in user_accounts]
-
-    if account_ids:
-        Transaction.query.filter(Transaction.account_id.in_(account_ids)).delete(synchronize_session=False)
-
-    Account.query.filter_by(user_id=user.id).delete(synchronize_session=False)
-    Jar.query.filter_by(user_id=user.id).delete(synchronize_session=False)
     db.session.delete(user)
     db.session.commit()
 
-    return success_response(message=f"User {requested_id} deleted successfully")
+    return success_response(
+        message=f"User {requested_id} deleted successfully",
+        status_code=HTTPStatus.OK,
+    )
