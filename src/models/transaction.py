@@ -6,11 +6,7 @@ class Transaction(db.Model):
     __tablename__ = 'transactions'
 
     id = db.Column(db.Integer, primary_key=True)
-
-    # Foreign Key
-    # TODO [IMPROVEMENT]: Add ondelete="CASCADE" so DB auto-deletes transactions when account is removed.
     account_id = db.Column(db.Integer, db.ForeignKey('accounts.id', ondelete="CASCADE"), nullable=False)
-
     transaction_id = db.Column(db.String(100), unique=True, nullable=False)
     amount = db.Column(db.BigInteger, nullable=False)
     original_amount = db.Column(db.BigInteger, nullable=True)
@@ -28,17 +24,12 @@ class Transaction(db.Model):
     counter_edrpou = db.Column(db.String(50), nullable=True)
     counter_iban = db.Column(db.String(34), nullable=True)
     counter_name = db.Column(db.String(255), nullable=True)
-
     transaction_time = db.Column(db.DateTime, nullable=False)
-
-    # TODO [BUG]: datetime.utcnow is deprecated — use lambda: datetime.now(timezone.utc)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
-    # TODO [IMPROVEMENT]: Add relationship back to Account.
     account = db.relationship("Account", back_populates="transactions")
 
-    # TODO [PERFORMANCE]: Add database indexes on frequently queried columns.
     __table_args__ = (
         db.Index('ix_transactions_account_mcc_time', 'account_id', 'mcc', 'transaction_time'),
     )
@@ -64,18 +55,9 @@ class Transaction(db.Model):
             "counter_edrpou": self.counter_edrpou,
             "counter_iban": self.counter_iban,
             "counter_name": self.counter_name,
-
-            "transaction_time": (
-                self.transaction_time.isoformat()
-                if self.transaction_time
-                else None
-            ),
-            "created_at": (
-                self.created_at.isoformat() if self.created_at else None
-            ),
-            "updated_at": (
-                self.updated_at.isoformat() if self.updated_at else None
-            ),
+            "transaction_time": self.transaction_time.isoformat() if self.transaction_time else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
 
     def __repr__(self):

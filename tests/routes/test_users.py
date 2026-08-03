@@ -46,15 +46,10 @@ class TestGetUser:
         assert data["jars"][0]["title"] == "Відпустка"
 
     def test_get_user_not_found(self, client, session):
-        """Should return 404 when user does not exist.
-
-        NOTE: Currently returns 500 because @handle_errors catches the NotFound
-        exception as a generic Exception. Will be fixed with global error handlers.
-        """
+        """Should return 404 when user does not exist."""
         response = client.get("/api/users/9999")
 
-        # Once error handlers are registered, change this to 404:
-        assert response.status_code == 500
+        assert response.status_code == 404
 
     def test_get_user_does_not_include_other_users_data(self, client, session):
         """Should only return accounts/jars for the requested user, not others."""

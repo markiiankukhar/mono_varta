@@ -1,73 +1,11 @@
-"""
-Monobank synchronization tasks.
-
-TODO [CELERY]: Implement background tasks for syncing data from Monobank API.
-
-These tasks will run in the background (via Celery workers) so the user
-doesn't wait for slow API calls during HTTP requests.
-
-─── How it works ───
-
-1. User hits POST /api/users (registers with monobank_token)
-2. Flask route saves the user to DB and returns response immediately
-3. Flask route calls: sync_transactions.delay(account_id=123)
-4. .delay() puts a message in Redis and returns instantly (non-blocking!)
-5. Celery worker picks up the message and runs sync_transactions()
-6. Worker fetches data from Monobank API and saves to DB
-
-─── Example: triggering a task from a route ───
-
-    # In src/routes/user.py:
-    from src.tasks.sync import sync_transactions
-
-    @users_bp.route("", methods=["POST"])
-    def create_user():
-        # ... validate, save user to DB ...
-
-        # Trigger background sync for each account (returns immediately)
-        db_accounts = Account.query.filter_by(user_id=user.id).all()
-        for db_account in db_accounts:
-            sync_transactions.delay(account_id=db_account.id)
-
-        return success_response(
-            data={"user_id": user.id},
-            message="User created. Transactions are syncing in the background.",
-            status_code=201,
-        )
-
-─── Example: checking task status (optional) ───
-
-    result = sync_transactions.delay(account_id=123)
-    result.id        # "4b67d80f-f524-4d52-..."  (unique task ID)
-    result.status    # "PENDING" → "STARTED" → "SUCCESS" or "FAILURE"
-    result.get(timeout=30)  # blocks until task completes (use sparingly!)
-
-─── Running the worker locally (without Docker) ───
-
-    uv run celery -A src:celery worker --loglevel=info
-"""
+"""Monobank synchronization tasks."""
 
 from celery import shared_task
 
 
-# ─── Why @shared_task instead of @celery.task? ────────────────────────────────
-# @shared_task doesn't need to import the celery instance directly.
-# This avoids circular imports: tasks → src/__init__.py → tasks (boom!)
-# It automatically binds to whichever Celery app is active.
-
-
 @shared_task(name="sync.health_check")
 def health_check():
-    """
-    Simple task to verify Celery is working.
-
-    How to test:
-        docker compose exec celery_worker python -c "
-            from src.tasks.sync import health_check
-            result = health_check.delay()
-            print(result.get(timeout=10))  # Should print 'ok'
-        "
-    """
+    """Simple task to verify Celery is working."""
     print("[health_check] Celery is alive and processing tasks!")
     return "ok"
 

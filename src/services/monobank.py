@@ -87,7 +87,7 @@ class MonobankService:
 
             current_start = current_end + timedelta(seconds=1)
 
-            # TODO [PERFORMANCE]: time.sleep blocks the worker. Move to background task for production.
+            # TODO [CELERY]: Replace time.sleep with async delay in background task.
             if current_start < end_date:
                 time.sleep(self.rate_limit)
 
