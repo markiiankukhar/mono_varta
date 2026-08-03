@@ -1,22 +1,32 @@
-from flask import Blueprint, jsonify, request
+from http import HTTPStatus
+
+from flask import Blueprint, request
 from sqlalchemy import desc
 
-from src.database import db
 from src.models import Account, Transaction
+from src.utils.responses import error_response, handle_errors, success_response
 
 transactions_bp = Blueprint("transactions", __name__, url_prefix="/api/accounts")
 
 @transactions_bp.route("/<string:requested_id>/transactions", methods=["GET"])
+@handle_errors
 def get_account_transactions(requested_id: str):
+    account = Account.query.filter_by(account_id=requested_id).first()
 
-    account = Account.query.filter_by(account_id=requested_id).first_or_404()
+    if not account:
+        return error_response(
+            message="Account not found",
+            code="NOT_FOUND",
+            status_code=HTTPStatus.NOT_FOUND,
+        )
 
     date_from = request.args.get("date_from")
     date_to = request.args.get("date_to")
     mcc = request.args.get("mcc")
 
-    limit = int(request.args.get("limit", 50))
-    offset = int(request.args.get("offset", 0))
+    raw_limit = int(request.args.get("limit", 50))
+    limit = max(1, min(raw_limit, 100))
+    offset = max(0, int(request.args.get("offset", 0)))
 
     query = Transaction.query.filter(Transaction.account_id == account.id)
 
@@ -36,20 +46,27 @@ def get_account_transactions(requested_id: str):
         .all()
     )
 
-    result = []
-    for tx in transactions:
-        result.append({
+    result = [
+        {
             "id": tx.id,
             "transaction_id": tx.transaction_id,
             "amount": tx.amount,
             "description": tx.description,
             "mcc": tx.mcc,
-            "transaction_time": tx.transaction_time.isoformat() if tx.transaction_time else None,
-        })
+            "transaction_time": (
+                tx.transaction_time.isoformat()
+                if tx.transaction_time
+                else None
+            ),
+        }
+        for tx in transactions
+    ]
 
-    return jsonify({
+    data = {
         "account_id": account.account_id,
         "limit": limit,
         "offset": offset,
         "transactions": result,
-    }), 200
+    }
+
+    return success_response(data=data, status_code=HTTPStatus.OK)
