@@ -108,13 +108,13 @@ def make_celery(app):
     # }
     celery.conf.beat_schedule = {
         "sync-transactions-every-6h": {
-            "task": "src.tasks.sync.sync_transactions",
+            "task": "sync.sync_transactions",
             "schedule": crontab(hour="*/6", minute=0),
             "args": [],
         },
         # Синхронізація акаунтів та банок кожні 2 години
         "sync-accounts-every-2h": {
-            "task": "src.tasks.sync.sync_user_accounts",
+            "task": "ync.sync_user_accounts",
             "schedule": crontab(hour="*/2", minute=30),
             "args": [],
         },

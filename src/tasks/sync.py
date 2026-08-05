@@ -1,6 +1,6 @@
 """Monobank synchronization tasks."""
 
-import timeґ
+import time
 from datetime import datetime, timedelta, timezone
 from celery import shared_task
 import requests
