@@ -11,6 +11,8 @@ from src.models import Account, Jar, Transaction, User
 from src.services.monobank import MonobankAPIError
 from src.utils.responses import error_response, handle_errors, success_response
 
+from src.tasks.sync import sync_transactions
+
 users_bp = Blueprint("users", __name__, url_prefix="/api/users")
 
 EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
@@ -104,46 +106,31 @@ def create_user():
 
     db.session.commit()
 
-    # TODO [CELERY]: Replace this synchronous fetch with sync_transactions.delay() background task.
-    db_accounts = Account.query.filter_by(user_id=user.id).all()
-
-    for db_account in db_accounts:
-        try:
-            transactions_data = monobank.get_statements(token, db_account.account_id)
-        except MonobankAPIError as e:
-            current_app.logger.warning(f"Failed to fetch statements for account {db_account.account_id}: {e}")
-            continue
-
-        for tx in transactions_data:
-            raw_time = tx.get("time")
-            tx_time = datetime.fromtimestamp(raw_time, tz=timezone.utc) if raw_time else None
-
-            db.session.add(Transaction(
-                account_id=db_account.id,
-                transaction_id=tx.get("id"),
-                transaction_time=tx_time,
-                description=tx.get("description"),
-                amount=tx.get("amount"),
-                currency_code=tx.get("currencyCode"),
-                balance=tx.get("balance"),
-                mcc=tx.get("mcc"),
-                original_amount=tx.get("originalAmount"),
-                hold=tx.get("hold", False),
-                comment=tx.get("comment"),
-                receipt_id=tx.get("receiptId"),
-                invoice_id=tx.get("invoiceId"),
-                counter_edrpou=tx.get("counterEdrpou"),
-                counter_iban=tx.get("counterIban"),
-                counter_name=tx.get("counterName"),
-            ))
-
-    db.session.commit()
-
+    # TODO [CELERY]: Replace the synchronous transaction fetch below with a background task.
+    # Currently this blocks the HTTP response for minutes (rate-limited API calls with sleep(60)).
+    # After implementing src/tasks/sync.py, replace everything below with:
+    #
+    #   from src.tasks.sync import sync_transactions
+    #
+    #   # Trigger background fetch for each account (non-blocking, returns immediately)
+    # Trigger background fetch for each account via Celery
+    for account in user.accounts:
+        sync_transactions.delay(account_id=account.id)
     return success_response(
         data={"user_id": user.id, "email": user.email},
-        message="User created successfully",
+        message="User created. Transactions are being synced in the background.",
         status_code=HTTPStatus.CREATED,
     )
+    #
+    # The user gets an instant response, and transactions appear in DB within minutes.
+
+    # ─── Synchronous fetch (temporary, remove after implementing Celery task) ───
+
+
+        # TODO [CELERY]: Move this bulk insert logic into sync_transactions task.
+        # Use db.session.bulk_insert_mappings(Transaction, [...]) for better performance
+        # when inserting hundreds of transactions at once.
+
 
 
 @users_bp.route("/<int:requested_id>", methods=["GET"])

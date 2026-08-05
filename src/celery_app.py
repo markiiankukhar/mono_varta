@@ -27,7 +27,7 @@ Why a separate file?
 """
 
 from celery import Celery
-
+from celery.schedules import crontab
 
 def make_celery(app):
     """
@@ -75,6 +75,9 @@ def make_celery(app):
         # Don't store results for tasks that don't need them (saves Redis memory).
         # Override per-task with @shared_task(ignore_result=False) when you need results.
         task_ignore_result=True,
+
+        task_default_retry_delay=60,  # Wait 60s before retry (matches Monobank rate limit)
+        task_max_retries=3, # Max 3 retries per task
     )
 
     # ─── Task Modules ───
@@ -103,7 +106,19 @@ def make_celery(app):
     #         "args": [],  # will need to loop over users
     #     },
     # }
-
+    celery.conf.beat_schedule = {
+        "sync-transactions-every-6h": {
+            "task": "src.tasks.sync.sync_transactions",
+            "schedule": crontab(hour="*/6", minute=0),
+            "args": [],
+        },
+        # Синхронізація акаунтів та банок кожні 2 години
+        "sync-accounts-every-2h": {
+            "task": "src.tasks.sync.sync_user_accounts",
+            "schedule": crontab(hour="*/2", minute=30),
+            "args": [],
+        },
+        }
     # TODO [CELERY]: Add task retry defaults for handling Monobank rate limits.
     # When Monobank returns 429 (Too Many Requests), tasks should retry automatically:
     #

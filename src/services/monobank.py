@@ -5,7 +5,6 @@ All HTTP errors (timeouts, connection issues, non-2xx) are caught in _make_reque
 and raised as MonobankAPIError so callers don't need to know about `requests` library.
 """
 
-import time
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 
@@ -87,8 +86,6 @@ class MonobankService:
 
             current_start = current_end + timedelta(seconds=1)
 
-            # TODO [CELERY]: Replace time.sleep with async delay in background task.
-            if current_start < end_date:
-                time.sleep(self.rate_limit)
+
 
         return all_transactions

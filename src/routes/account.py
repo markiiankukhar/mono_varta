@@ -23,11 +23,11 @@ def get_account_details(requested_id: str):
         )
 
     stats = (
-        db.session.query(
+        account.transactions
+        .with_entities(
             func.count(Transaction.id).label("transactions_count"),
             func.max(Transaction.transaction_time).label("last_transaction_time"),
         )
-        .filter(Transaction.account_id == account.id)
         .first()
     )
 
