@@ -2,9 +2,7 @@ from http import HTTPStatus
 from flask import Blueprint
 from sqlalchemy import func
 
-from src.database import db
 from src.models import Account, Transaction
-# Імпортуємо ваші рідні утиліти:
 from src.utils.responses import handle_errors, success_response, error_response
 
 account_bp = Blueprint("accounts", __name__, url_prefix="/api/accounts")

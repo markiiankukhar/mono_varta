@@ -44,12 +44,8 @@ def make_celery(app):
     Returns:
         A configured Celery instance ready to run tasks.
     """
-    celery = Celery(app.import_name)  # Name of the Celery app (uses Flask app's module name)
+    celery = Celery(app.import_name)
 
-    # Configure Celery with the new-style settings (Celery 5.x format).
-    # Old format used CELERY_ prefix (e.g., CELERY_BROKER_URL).
-    # New format uses lowercase without prefix (e.g., broker_url).
-    # We keep CELERY_* in Flask config for clarity, but map them here.
     celery.conf.update(
         # ─── Core Settings ───
         broker_url=app.config["CELERY_BROKER_URL"],
@@ -80,62 +76,26 @@ def make_celery(app):
         task_max_retries=3, # Max 3 retries per task
     )
 
-    # ─── Task Modules ───
     # Tell Celery where to find task functions.
-    # We list the modules that contain tasks explicitly.
-    # When you create a new task file (e.g., src/tasks/reports.py), add it here.
     celery.conf.include = ["src.tasks.sync"]
 
-    # TODO [CELERY]: Add Celery Beat schedule for periodic tasks.
-    # Beat is like cron — it sends tasks at fixed intervals.
-    # Define the schedule here when you implement sync_transactions:
-    #
-    # from celery.schedules import crontab
-    #
-    # celery.conf.beat_schedule = {
-    #     # Run transaction sync every 6 hours
-    #     "sync-transactions-every-6h": {
-    #         "task": "sync.sync_transactions",
-    #         "schedule": crontab(hour="*/6", minute=0),
-    #         "args": [],  # will need to loop over accounts
-    #     },
-    #     # Run account/jar sync every 2 hours
-    #     "sync-accounts-every-2h": {
-    #         "task": "sync.sync_user_accounts",
-    #         "schedule": crontab(hour="*/2", minute=30),
-    #         "args": [],  # will need to loop over users
-    #     },
-    # }
     celery.conf.beat_schedule = {
         "sync-transactions-every-6h": {
             "task": "sync.sync_transactions",
             "schedule": crontab(hour="*/6", minute=0),
             "args": [],
         },
-        # Синхронізація акаунтів та банок кожні 2 години
         "sync-accounts-every-2h": {
             "task": "ync.sync_user_accounts",
             "schedule": crontab(hour="*/2", minute=30),
             "args": [],
         },
         }
-    # TODO [CELERY]: Add task retry defaults for handling Monobank rate limits.
-    # When Monobank returns 429 (Too Many Requests), tasks should retry automatically:
-    #
-    # celery.conf.update(
-    #     task_default_retry_delay=60,    # Wait 60s before retry (matches Monobank rate limit)
-    #     task_max_retries=3,             # Max 3 retries per task
-    # )
-    #
-    # Then in your task:
-    # @shared_task(bind=True, autoretry_for=(requests.exceptions.HTTPError,),
-    #              retry_backoff=60, max_retries=3)
-    # def sync_transactions(self, account_id):
-    #     ...
+    celery.conf.update(
+        task_default_retry_delay=60,    # Wait 60s before retry (matches Monobank rate limit)
+        task_max_retries=3,             # Max 3 retries per task
+    )
 
-    # ─── Flask App Context for Tasks ───
-    # Make every task run inside Flask's application context.
-    # Without this, tasks would crash when trying to use `db.session` or `current_app`.
     class ContextTask(celery.Task):
         """Wraps task execution in Flask's app context."""
 

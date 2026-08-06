@@ -89,3 +89,90 @@ class MonobankService:
 
 
         return all_transactions
+
+
+# ───────────────────────────────────────────────────────────────────────────────
+# TODO [webhook]: Implement setup_webhook method
+# ───────────────────────────────────────────────────────────────────────────────
+#
+# Purpose: Register webhook callback URL with Monobank.
+#
+# WHY: Tell Monobank where to send new transactions in real-time.
+# Instead of polling GET /personal/statement every 6 hours,
+# Monobank will POST to our callback_url immediately when transactions arrive.
+#
+# CALLBACK_URL: Must be HTTPS in production (HTTP allowed for localhost).
+# - Example: https://abc123.ngrok.io/api/webhooks/transactions
+# - Monobank will POST transaction data here
+# - We must respond with 200 OK within ~5 seconds
+# - We return 200 OK immediately and process async in Celery
+#
+# TOKEN: User's Monobank API token (required for authentication).
+#
+# ERRORS:
+# - 401: Invalid/expired token → retry won't help, user needs new token
+# - 429: Rate limit → retry in 60 seconds
+# - 400: Invalid callback URL → check format (must be valid HTTPS URL)
+#
+# DOC: https://api.monobank.ua/docs/index.html#tag/Publichni-dani/paths/~1personal~1webhook/post
+#
+# STEPS TO IMPLEMENT:
+# 1. Add method to MonobankService class:
+#    def setup_webhook(self, token: str, callback_url: str) -> bool:
+# 2. POST to {base_url}/personal/webhook
+# 3. Set headers: X-Token: token
+# 4. Set body: {"webHookUrl": callback_url}
+# 5. Handle errors: raise MonobankAPIError on 401/429/400/500
+# 6. Return True on success (200/201 OK)
+# ───────────────────────────────────────────────────────────────────────────────
+
+
+# ───────────────────────────────────────────────────────────────────────────────
+# TODO [webhook-security]: Implement verify_signature method
+# ───────────────────────────────────────────────────────────────────────────────
+#
+# Purpose: Verify webhook request authenticity using HMAC-SHA256 signature.
+#
+# WHY: Monobank signs every webhook to prove it came from them, not an attacker.
+#
+# HOW IT WORKS:
+# 1. Monobank computes: HMAC-SHA256(raw_request_body, user_token) → Base64 encodes it
+# 2. Monobank sends: X-Sign header with the Base64-encoded signature
+# 3. We compute: HMAC-SHA256(raw_request_body, user_token) → compare with X-Sign
+# 4. If signatures match: webhook is authentic, safe to process
+# 5. If signatures don't match: webhook is fake, reject it (potential attack)
+#
+# CRITICAL DETAILS:
+# - Must use raw request body (bytes), not parsed JSON
+# - Token is the user's Monobank API token (the same one they provided during registration)
+# - X-Sign is Base64-encoded → we decode it before comparing
+# - Use constant-time comparison to prevent timing attacks
+#
+# SECURITY:
+# - Replay Attack Prevention: Signature includes timestamp? No. But transaction ID is unique.
+# - Spoofing Prevention: Only Monobank knows the token, attacker can't forge signature.
+# - MITM Prevention: HTTPS ensures body isn't modified in transit.
+#
+# DOC: https://api.monobank.ua/docs/index.html#tag/Vebhuki
+#
+# STEPS TO IMPLEMENT:
+# 1. Add method to MonobankService class:
+#    def verify_signature(self, request_body: bytes, x_sign_header: str, token: str) -> bool:
+# 2. Decode X-Sign header from Base64 → bytes
+# 3. Compute HMAC-SHA256(request_body, token) → bytes
+# 4. Use constant-time comparison (hmac.compare_digest) to avoid timing attacks
+# 5. Return True if match, False otherwise
+#
+# EXAMPLE:
+#   body = b'{"type":"StatementItem","data":{...}}'
+#   x_sign = "gAAAAABhK2...="  # Base64-encoded signature
+#   token = "user_monobank_token_xyz"
+#
+#   # Monobank did:
+#   # x_sign = base64.b64encode(hmac.new(token.encode(), body, hashlib.sha256).digest())
+#
+#   # We do:
+#   # expected = hmac.new(token.encode(), body, hashlib.sha256).digest()
+#   # received = base64.b64decode(x_sign)
+#   # return hmac.compare_digest(expected, received)
+# ───────────────────────────────────────────────────────────────────────────────

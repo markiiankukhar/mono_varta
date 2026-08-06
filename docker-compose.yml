@@ -132,6 +132,43 @@ services:
       redis:
         condition: service_healthy
 
+  # ─── ngrok (Webhook Tunnel for Local Development) ──────────────────────────
+  # ngrok creates a public HTTPS tunnel to localhost:5000.
+  # This allows Monobank to send webhook callbacks to your local machine.
+  #
+  # WHY: Monobank webhooks need a public HTTPS URL to reach you.
+  # Without ngrok, Monobank can't reach http://localhost:5000 (private network).
+  # With ngrok, Monobank can reach https://abc123.ngrok.io → your local app.
+  #
+  # WEBHOOK_HOST: The public URL ngrok generates.
+  # Example output: "https://abc123.ngrok.io"
+  # Set this in .env: WEBHOOK_HOST=https://abc123.ngrok.io
+  #
+  # Access ngrok dashboard: http://localhost:4040
+  # See traffic, test webhooks, inspect requests.
+  #
+  # Prerequisites:
+  # 1. ngrok account: https://ngrok.com/signup (free)
+  # 2. Get auth token: https://dashboard.ngrok.com/auth/your-authtoken
+  # 3. Add to .env: NGROK_AUTHTOKEN=your_token_here
+  #
+  # Usage:
+  # docker compose up ngrok  (start only ngrok, or add to regular docker compose up)
+  # Check logs: docker compose logs -f ngrok
+  # Copy the forwarding URL: Forwarding https://abc123.ngrok.io -> http://web:5000
+  # Set in .env: WEBHOOK_HOST=https://abc123.ngrok.io
+  ngrok:
+    image: ngrok/ngrok:latest
+    command: http web:5000 --authtoken ${NGROK_AUTHTOKEN}
+    ports:
+      - "4040:4040"  # ngrok dashboard (inspect webhooks, traffic)
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN}
+    depends_on:
+      - web
+    # Optional: only start if you explicitly run it
+    # profiles: ["ngrok"]
+
 # ─── Volumes ───────────────────────────────────────────────────────────────────
 # Named volumes persist data between container restarts.
 # Without this, your database would be empty every time you run `docker compose down`.

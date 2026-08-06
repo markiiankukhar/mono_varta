@@ -31,6 +31,7 @@ def get_jar_details(requested_id: str):
             "progress_percent": jar.goal_progress_percent,
             "left_to_gather": jar.goal_leftover,
             "is_completed": jar.is_goal_completed,
+            # TODO [small-fix]: jar can't be without user
             "owner": {
                 "user_id": jar.user.id if jar.user else None,
                 "first_name": jar.user.first_name if jar.user else None,

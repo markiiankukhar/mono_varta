@@ -1,13 +1,12 @@
 """User routes — CRUD endpoints for user management."""
 
 import re
-from datetime import datetime, timezone
 from http import HTTPStatus
 
 from flask import Blueprint, current_app, request
 
 from src.database import db
-from src.models import Account, Jar, Transaction, User
+from src.models import Account, Jar, User
 from src.services.monobank import MonobankAPIError
 from src.utils.responses import error_response, handle_errors, success_response
 
@@ -22,6 +21,7 @@ EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 @handle_errors
 def create_user():
     """Create a new user by validating their Monobank token."""
+    # TODO [small-fix]: if field is required - it's better to use ["<field_name>"] instead of .get("<field_name>")
     data = request.get_json()
     if not data:
         return error_response("Request body must be JSON", code="INVALID_BODY", status_code=HTTPStatus.BAD_REQUEST)
@@ -50,17 +50,12 @@ def create_user():
             status_code=HTTPStatus.CONFLICT,
         )
 
-    # Monobank errors are only relevant here, so we catch them locally.
-    # No need to put this in the generic @handle_errors decorator.
-    monobank = current_app.monobank
     try:
-        client_data = monobank.get_client_info(token)
+        client_data = current_app.monobank.get_client_info(token)
     except MonobankAPIError as e:
-        # Map Monobank errors to client-facing responses:
-        # 403 = invalid token (user's fault → 400)
-        # anything else = Monobank is down (not our fault → 502)
         if e.status_code == HTTPStatus.FORBIDDEN:
             return error_response("Invalid Monobank token", code="INVALID_TOKEN", status_code=HTTPStatus.BAD_REQUEST)
+
         return error_response(e.message, code="EXTERNAL_SERVICE_ERROR", status_code=HTTPStatus.BAD_GATEWAY)
 
     client_id = client_data.get("clientId")
@@ -80,7 +75,6 @@ def create_user():
     db.session.add(user)
     db.session.flush()
 
-    # Create jars
     for jar_data in client_data.get("jars", []):
         db.session.add(Jar(
             jar_id=jar_data.get("id"),
@@ -92,7 +86,6 @@ def create_user():
             goal=jar_data.get("goal", 0),
         ))
 
-    # Create accounts
     for account_data in client_data.get("accounts", []):
         db.session.add(Account(
             account_id=account_data.get("id"),
@@ -106,31 +99,21 @@ def create_user():
 
     db.session.commit()
 
-    # TODO [CELERY]: Replace the synchronous transaction fetch below with a background task.
-    # Currently this blocks the HTTP response for minutes (rate-limited API calls with sleep(60)).
-    # After implementing src/tasks/sync.py, replace everything below with:
-    #
-    #   from src.tasks.sync import sync_transactions
-    #
-    #   # Trigger background fetch for each account (non-blocking, returns immediately)
-    # Trigger background fetch for each account via Celery
     for account in user.accounts:
         sync_transactions.delay(account_id=account.id)
+
+    # TODO [webhook]: Setup webhook for user
+    # After user creation, register webhook with Monobank so we receive real-time transaction updates.
+    # 
+    # Steps:
+    # 1. Get callback URL from config: get_callback_url(current_app)
+    # 2. Call monobank.setup_webhook(user.monobank_token, callback_url)
+
     return success_response(
         data={"user_id": user.id, "email": user.email},
         message="User created. Transactions are being synced in the background.",
         status_code=HTTPStatus.CREATED,
     )
-    #
-    # The user gets an instant response, and transactions appear in DB within minutes.
-
-    # ─── Synchronous fetch (temporary, remove after implementing Celery task) ───
-
-
-        # TODO [CELERY]: Move this bulk insert logic into sync_transactions task.
-        # Use db.session.bulk_insert_mappings(Transaction, [...]) for better performance
-        # when inserting hundreds of transactions at once.
-
 
 
 @users_bp.route("/<int:requested_id>", methods=["GET"])
@@ -153,6 +136,17 @@ def get_user(requested_id: int):
 @handle_errors
 def update_user(requested_id: int):
     """Partially update user info (first_name, last_name, email)."""
+    # TODO [small-fix]: get_or_404 probably returns unexpected response
+    # better to use existing approach:
+    # user = User.query.filter_by(id=requested_id).first()
+    #
+    #     if not user:
+    #         return error_response(
+    #             message="User not found",
+    #             code="NOT_FOUND",
+    #             status_code=HTTPStatus.NOT_FOUND,
+    #         )
+
     user = User.query.get_or_404(requested_id, description="User not found")
     data = request.get_json() or {}
     if "first_name" in data:
@@ -174,6 +168,8 @@ def update_user(requested_id: int):
 
     db.session.commit()
 
+    # TODO [small-fix]: you need to refresh user from database before returning to have up-to-date values
+    # db.session.refresh(user)
     return success_response(
         data=user.to_dict(),
         message="User updated successfully",
@@ -191,6 +187,7 @@ def delete_user(requested_id: int):
             code="NOT_FOUND",
             status_code=HTTPStatus.NOT_FOUND,
         )
+
     db.session.delete(user)
     db.session.commit()
 

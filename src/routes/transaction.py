@@ -8,6 +8,7 @@ from src.utils.responses import error_response, handle_errors, success_response
 
 transactions_bp = Blueprint("transactions", __name__, url_prefix="/api/accounts")
 
+
 @transactions_bp.route("/<string:requested_id>/transactions", methods=["GET"])
 @handle_errors
 def get_account_transactions(requested_id: str):
@@ -46,27 +47,25 @@ def get_account_transactions(requested_id: str):
         .all()
     )
 
-    result = [
-        {
-            "id": tx.id,
-            "transaction_id": tx.transaction_id,
-            "amount": tx.amount,
-            "description": tx.description,
-            "mcc": tx.mcc,
-            "transaction_time": (
-                tx.transaction_time.isoformat()
-                if tx.transaction_time
-                else None
-            ),
-        }
-        for tx in transactions
-    ]
-
     data = {
         "account_id": account.account_id,
         "limit": limit,
         "offset": offset,
-        "transactions": result,
+        "transactions": [
+            {
+                "id": tx.id,
+                "transaction_id": tx.transaction_id,
+                "amount": tx.amount,
+                "description": tx.description,
+                "mcc": tx.mcc,
+                "transaction_time": (
+                    tx.transaction_time.isoformat()
+                    if tx.transaction_time
+                    else None
+                ),
+            }
+            for tx in transactions
+        ],
     }
 
     return success_response(data=data, status_code=HTTPStatus.OK)

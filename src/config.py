@@ -18,6 +18,19 @@ class Config:
     MONOBANK_RATE_LIMIT_SECONDS = int(os.environ.get("MONOBANK_RATE_LIMIT", "60"))
     MONOBANK_REQUEST_TIMEOUT = int(os.environ.get("MONOBANK_TIMEOUT", "30"))
 
+    # Webhook Configuration
+    # WEBHOOK_HOST: Base URL where Monobank can reach your callback endpoint
+    #   - Must be HTTPS in production (Monobank requirement)
+    #   - HTTP allowed for localhost/testing
+    #   - Examples: https://abc123.ngrok.io, https://api.example.com, http://localhost:5000
+    WEBHOOK_HOST = os.environ.get("WEBHOOK_HOST", "http://localhost:5000")
+    
+    # Webhook callback endpoint path (fixed, no need to configure)
+    WEBHOOK_ENDPOINT = "/api/webhooks/transactions"
+    
+    # Full callback URL is: WEBHOOK_HOST + WEBHOOK_ENDPOINT
+    # Example: http://localhost:5000/api/webhooks/transactions
+
 
 class DevelopmentConfig(Config):
     """Local development settings."""

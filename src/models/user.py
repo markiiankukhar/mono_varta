@@ -11,6 +11,8 @@ class User(db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False)
     monobank_token = db.Column(db.String(255), unique=True, nullable=False)
     client_id = db.Column(db.String(50), unique=True, nullable=True)
+    # Webhook fields for Monobank callback registration
+    # monbank_webhook_verified = db.Column(db.Boolean, nullable=True, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
@@ -32,7 +34,7 @@ class User(db.Model):
     def __repr__(self):
         return f"<User {self.id}: {self.email}>"
 
-    # !TODO [SECURITY]: monobank_token is stored as plain text.
+    # TODO [monobank-token]: monobank_token is stored as plain text.
     # Why: If your database is compromised (SQL injection, leaked backup, stolen disk),
     # the attacker gets all Monobank API tokens and can access users' bank data.
     #
