@@ -1,12 +1,13 @@
+from datetime import UTC, datetime
+
 from src.database import db
-from datetime import datetime, timezone
 
 
 class Transaction(db.Model):
-    __tablename__ = 'transactions'
+    __tablename__ = "transactions"
 
     id = db.Column(db.Integer, primary_key=True)
-    account_id = db.Column(db.Integer, db.ForeignKey('accounts.id', ondelete="CASCADE"), nullable=False)
+    account_id = db.Column(db.Integer, db.ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False)
     transaction_id = db.Column(db.String(100), unique=True, nullable=False)
     amount = db.Column(db.BigInteger, nullable=False)
     original_amount = db.Column(db.BigInteger, nullable=True)
@@ -25,14 +26,14 @@ class Transaction(db.Model):
     counter_iban = db.Column(db.String(34), nullable=True)
     counter_name = db.Column(db.String(255), nullable=True)
     transaction_time = db.Column(db.DateTime, nullable=False)
-    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
-    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
 
     account = db.relationship("Account", back_populates="transactions")
 
-    __table_args__ = (
-        db.Index('ix_transactions_account_mcc_time', 'account_id', 'mcc', 'transaction_time'),
-    )
+    __table_args__ = (db.Index("ix_transactions_account_mcc_time", "account_id", "mcc", "transaction_time"),)
 
     def to_dict(self) -> dict:
         return {

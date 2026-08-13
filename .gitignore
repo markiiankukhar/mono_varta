@@ -31,5 +31,9 @@ Thumbs.db
 # Database
 *.db
 
+# Celery
+celerybeat-schedule
+celerybeat-schedule.*
+
 # uv
 .python-version

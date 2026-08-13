@@ -4,10 +4,10 @@ from http import HTTPStatus
 from flask import Flask, jsonify
 from flask_migrate import Migrate
 
+from src.celery_app import make_celery
 from src.config import Config
 from src.database import db
 from src.services.monobank import MonobankService
-from src.celery_app import make_celery
 
 migrate = Migrate()
 
@@ -41,6 +41,7 @@ def create_app(config_class=Config):
 
     # Register blueprints
     from src.routes import register_routes
+
     register_routes(app)
 
     # Register global error handlers
@@ -67,16 +68,22 @@ def _register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(405)
     def method_not_allowed(error):
-        return jsonify({"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method not allowed"}}), HTTPStatus.METHOD_NOT_ALLOWED
+        return jsonify(
+            {"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method not allowed"}}
+        ), HTTPStatus.METHOD_NOT_ALLOWED
 
     @app.errorhandler(422)
     def unprocessable(error):
-        return jsonify({"error": {"code": "UNPROCESSABLE_ENTITY", "message": "Unprocessable entity"}}), HTTPStatus.UNPROCESSABLE_ENTITY
+        return jsonify(
+            {"error": {"code": "UNPROCESSABLE_ENTITY", "message": "Unprocessable entity"}}
+        ), HTTPStatus.UNPROCESSABLE_ENTITY
 
     @app.errorhandler(500)
     def internal_error(error):
         db.session.rollback()
-        return jsonify({"error": {"code": "INTERNAL_ERROR", "message": "Internal server error"}}), HTTPStatus.INTERNAL_SERVER_ERROR
+        return jsonify(
+            {"error": {"code": "INTERNAL_ERROR", "message": "Internal server error"}}
+        ), HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 def _configure_logging(app: Flask) -> None:

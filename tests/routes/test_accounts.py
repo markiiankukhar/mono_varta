@@ -5,8 +5,6 @@ All tests are stubs — implement when routes are built.
 
 import pytest
 
-from tests.factories import AccountFactory, TransactionFactory, UserFactory
-
 
 class TestGetAccount:
     """Tests for GET /api/accounts/{account_id} endpoint."""

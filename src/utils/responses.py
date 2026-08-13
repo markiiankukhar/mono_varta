@@ -9,12 +9,14 @@ from sqlalchemy.exc import IntegrityError
 from src.database import db
 
 
-def success_response(data: dict = None, message: str = "OK", status_code: int = HTTPStatus.OK):
+def success_response(data: dict | None = None, message: str = "OK", status_code: int = HTTPStatus.OK):
     """Standardized success response: {"data": {...}, "message": "..."}"""
     return jsonify({"data": data or {}, "message": message}), status_code
 
 
-def error_response(message: str, code: str = "ERROR", status_code: int = HTTPStatus.BAD_REQUEST, details: dict = None):
+def error_response(
+    message: str, code: str = "ERROR", status_code: int = HTTPStatus.BAD_REQUEST, details: dict | None = None
+):
     """Standardized error response: {"error": {"code": "...", "message": "..."}}"""
     body = {"error": {"code": code, "message": message}}
     if details:

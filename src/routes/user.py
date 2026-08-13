@@ -8,10 +8,8 @@ from flask import Blueprint, current_app, request
 from src.database import db
 from src.models import Account, Jar, User
 from src.services.monobank import MonobankAPIError
-from src.utils.responses import error_response, handle_errors, success_response
-
 from src.tasks.sync import sync_transactions
-
+from src.utils.responses import error_response, handle_errors, success_response
 from src.utils.webhook import get_callback_url
 
 users_bp = Blueprint("users", __name__, url_prefix="/api/users")
@@ -23,7 +21,6 @@ EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 @handle_errors
 def create_user():
     """Create a new user by validating their Monobank token."""
-    # TODO [small-fix]: if field is required - it's better to use ["<field_name>"] instead of .get("<field_name>")
     data = request.get_json()
     if not data:
         return error_response("Request body must be JSON", code="INVALID_BODY", status_code=HTTPStatus.BAD_REQUEST)
@@ -57,7 +54,6 @@ def create_user():
     except MonobankAPIError as e:
         if e.status_code == HTTPStatus.FORBIDDEN:
             return error_response("Invalid Monobank token", code="INVALID_TOKEN", status_code=HTTPStatus.BAD_REQUEST)
-
         return error_response(e.message, code="EXTERNAL_SERVICE_ERROR", status_code=HTTPStatus.BAD_GATEWAY)
 
     client_id = client_data.get("clientId")
@@ -78,43 +74,42 @@ def create_user():
     db.session.flush()
 
     for jar_data in client_data.get("jars", []):
-        db.session.add(Jar(
-            jar_id=jar_data.get("id"),
-            user_id=user.id,
-            title=jar_data.get("title"),
-            description=jar_data.get("description"),
-            currency_code=jar_data.get("currencyCode"),
-            balance=jar_data.get("balance", 0),
-            goal=jar_data.get("goal", 0),
-        ))
+        db.session.add(
+            Jar(
+                jar_id=jar_data.get("id"),
+                user_id=user.id,
+                title=jar_data.get("title"),
+                description=jar_data.get("description"),
+                currency_code=jar_data.get("currencyCode"),
+                balance=jar_data.get("balance", 0),
+                goal=jar_data.get("goal", 0),
+            )
+        )
 
     for account_data in client_data.get("accounts", []):
-        db.session.add(Account(
-            account_id=account_data.get("id"),
-            user_id=user.id,
-            currency_code=account_data.get("currencyCode"),
-            balance=account_data.get("balance", 0),
-            credit_limit=account_data.get("creditLimit", 0),
-            type=account_data.get("type"),
-            iban=account_data.get("iban"),
-        ))
+        db.session.add(
+            Account(
+                account_id=account_data.get("id"),
+                user_id=user.id,
+                currency_code=account_data.get("currencyCode"),
+                balance=account_data.get("balance", 0),
+                credit_limit=account_data.get("creditLimit", 0),
+                type=account_data.get("type"),
+                iban=account_data.get("iban"),
+            )
+        )
 
     db.session.commit()
 
     for account in user.accounts:
         sync_transactions.delay(account_id=account.id)
 
-    # TODO [webhook]: Setup webhook for user
-    # After user creation, register webhook with Monobank so we receive real-time transaction updates.
-    # 
-    # Steps:
-    # 1. Get callback URL from config: get_callback_url(current_app)
+    # Register webhook with Monobank for real-time transaction updates
     try:
         callback_url = get_callback_url(current_app)
         current_app.monobank.setup_webhook(user.monobank_token, callback_url)
     except Exception as e:
-        current_app.logger.error(f"Failed to setup webhook for user {user.id}: {str(e)}")
-    # 2. Call monobank.setup_webhook(user.monobank_token, callback_url)
+        current_app.logger.error("Failed to setup webhook for user %s: %s", user.id, e)
 
     return success_response(
         data={"user_id": user.id, "email": user.email},
@@ -143,18 +138,14 @@ def get_user(requested_id: int):
 @handle_errors
 def update_user(requested_id: int):
     """Partially update user info (first_name, last_name, email)."""
-    # TODO [small-fix]: get_or_404 probably returns unexpected response
-    # better to use existing approach:
-    # user = User.query.filter_by(id=requested_id).first()
-    #
-    #     if not user:
-    #         return error_response(
-    #             message="User not found",
-    #             code="NOT_FOUND",
-    #             status_code=HTTPStatus.NOT_FOUND,
-    #         )
+    user = User.query.filter_by(id=requested_id).first()
+    if not user:
+        return error_response(
+            message="User not found",
+            code="NOT_FOUND",
+            status_code=HTTPStatus.NOT_FOUND,
+        )
 
-    user = User.query.get_or_404(requested_id, description="User not found")
     data = request.get_json() or {}
     if "first_name" in data:
         user.first_name = data["first_name"]
@@ -163,7 +154,6 @@ def update_user(requested_id: int):
 
     if "email" in data:
         new_email = data["email"]
-
         existing_user = User.query.filter(User.email == new_email, User.id != requested_id).first()
         if existing_user:
             return error_response(
@@ -174,9 +164,8 @@ def update_user(requested_id: int):
         user.email = new_email
 
     db.session.commit()
+    db.session.refresh(user)
 
-    # TODO [small-fix]: you need to refresh user from database before returning to have up-to-date values
-    # db.session.refresh(user)
     return success_response(
         data=user.to_dict(),
         message="User updated successfully",

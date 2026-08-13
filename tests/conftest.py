@@ -67,7 +67,7 @@ def session(db):
         def test_something(session):
             user = UserFactory()  # auto-committed to this session
     """
-    from tests.factories import UserFactory, AccountFactory, JarFactory, TransactionFactory
+    from tests.factories import AccountFactory, JarFactory, TransactionFactory, UserFactory
 
     # Bind each factory to the current test session
     for factory_cls in [UserFactory, AccountFactory, JarFactory, TransactionFactory]:

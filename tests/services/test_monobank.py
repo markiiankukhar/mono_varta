@@ -4,8 +4,9 @@ Unit tests for the service layer — mock HTTP calls (requests.get)
 to test URL construction, error handling, and rate limiting.
 """
 
+from unittest.mock import Mock, patch
+
 import pytest
-from unittest.mock import patch, Mock
 
 from src.services.monobank import MonobankAPIError, MonobankService
 

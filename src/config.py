@@ -1,4 +1,5 @@
 import os
+from typing import ClassVar
 
 
 class Config:
@@ -24,12 +25,9 @@ class Config:
     #   - HTTP allowed for localhost/testing
     #   - Examples: https://abc123.ngrok.io, https://api.example.com, http://localhost:5000
     WEBHOOK_HOST = os.environ.get("WEBHOOK_HOST", "http://localhost:5000")
-    
-    # Webhook callback endpoint path (fixed, no need to configure)
-    WEBHOOK_ENDPOINT = "/api/webhooks/transactions"
-    
-    # Full callback URL is: WEBHOOK_HOST + WEBHOOK_ENDPOINT
-    # Example: http://localhost:5000/api/webhooks/transactions
+
+    # Webhook callback endpoint path (must match the route in routes/webhook.py)
+    WEBHOOK_ENDPOINT = "/api/webhooks/monobank-transactions"
 
 
 class DevelopmentConfig(Config):
@@ -43,7 +41,7 @@ class ProductionConfig(Config):
 
     DEBUG = False
 
-    SQLALCHEMY_ENGINE_OPTIONS = {
+    SQLALCHEMY_ENGINE_OPTIONS: ClassVar[dict] = {
         "pool_pre_ping": True,
         "pool_recycle": 300,
         "pool_size": 5,

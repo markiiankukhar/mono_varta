@@ -29,6 +29,7 @@ Why a separate file?
 from celery import Celery
 from celery.schedules import crontab
 
+
 def make_celery(app):
     """
     Create a Celery instance tied to the Flask app.
@@ -50,51 +51,34 @@ def make_celery(app):
         # ─── Core Settings ───
         broker_url=app.config["CELERY_BROKER_URL"],
         result_backend=app.config["CELERY_RESULT_BACKEND"],
-
         # ─── Serialization ───
-        # JSON is safer than pickle (default) — pickle can execute arbitrary code.
-        # Always use JSON for task messages and results.
         task_serializer="json",
         result_serializer="json",
         accept_content=["json"],
-
         # ─── Timezone ───
-        # Use UTC inside Celery to avoid daylight saving issues.
         timezone="UTC",
         enable_utc=True,
-
         # ─── Task Behavior ───
-        # Late ack: acknowledge task AFTER it finishes (not before).
-        # If the worker crashes mid-task, the task will be retried.
         task_acks_late=True,
-
-        # Don't store results for tasks that don't need them (saves Redis memory).
-        # Override per-task with @shared_task(ignore_result=False) when you need results.
         task_ignore_result=True,
-
-        task_default_retry_delay=60,  # Wait 60s before retry (matches Monobank rate limit)
-        task_max_retries=3, # Max 3 retries per task
+        task_default_retry_delay=60,
+        task_max_retries=3,
     )
 
     # Tell Celery where to find task functions.
     celery.conf.include = ["src.tasks.sync"]
 
+    # Beat schedule: dispatcher tasks that iterate over all users/accounts.
     celery.conf.beat_schedule = {
-        "sync-transactions-every-6h": {
-            "task": "sync.sync_transactions",
+        "sync-all-transactions-every-6h": {
+            "task": "sync.sync_all_transactions",
             "schedule": crontab(hour="*/6", minute=0),
-            "args": [],
         },
-        "sync-accounts-every-2h": {
-            "task": "sync.sync_user_accounts",
+        "sync-all-accounts-every-2h": {
+            "task": "sync.sync_all_user_accounts",
             "schedule": crontab(hour="*/2", minute=30),
-            "args": [],
         },
-        }
-    celery.conf.update(
-        task_default_retry_delay=60,    # Wait 60s before retry (matches Monobank rate limit)
-        task_max_retries=3,             # Max 3 retries per task
-    )
+    }
 
     class ContextTask(celery.Task):
         """Wraps task execution in Flask's app context."""

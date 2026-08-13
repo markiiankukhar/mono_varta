@@ -1,12 +1,13 @@
+from datetime import UTC, datetime
+
 from src.database import db
-from datetime import datetime, timezone
 
 
 class Account(db.Model):
-    __tablename__ = 'accounts'
+    __tablename__ = "accounts"
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     account_id = db.Column(db.String(50), nullable=False)
     type = db.Column(db.String(20), nullable=False)
     currency_code = db.Column(db.Integer, nullable=False)
@@ -16,8 +17,10 @@ class Account(db.Model):
     cashback_type = db.Column(db.String(20), nullable=True)
     masked_pan = db.Column(db.JSON, nullable=True)
     last_sync_time = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
-    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
 
     user = db.relationship("User", back_populates="accounts")
     transactions = db.relationship(
@@ -27,9 +30,7 @@ class Account(db.Model):
         cascade="all, delete-orphan",
     )
 
-    __table_args__ = (
-        db.UniqueConstraint('user_id', 'account_id', name='uq_user_account_id'),
-    )
+    __table_args__ = (db.UniqueConstraint("user_id", "account_id", name="uq_user_account_id"),)
 
     def to_dict(self) -> dict:
         return {
