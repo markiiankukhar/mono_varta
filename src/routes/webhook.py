@@ -11,7 +11,7 @@ from src.tasks.sync import process_webhook_transaction
 webhooks_bp = Blueprint("webhooks", __name__, url_prefix="/api/webhooks")
 
 
-@webhooks_bp.route("/monobank-transactions", methods=["POST"])
+@webhooks_bp.route("/monobank-transactions", methods=["POST", "GET"])
 @handle_errors
 def receive_transaction():
     """
@@ -59,3 +59,62 @@ def receive_transaction():
     
     Docs: https://api.monobank.ua/docs/index.html#tag/Vebhuki/paths/~1webhook/post
     """
+    if request.method == "GET":
+        return success_response(
+            message="Webhook endpoint is active",
+            status_code=HTTPStatus.OK,
+        )
+# 1. Get raw request body (as bytes) and X-Sign header
+    raw_body = request.get_data()
+    x_sign = request.headers.get("X-Sign")
+
+    data = request.get_json(silent=True) or {}
+    webhook_data = data.get("data", {})
+    account_id = webhook_data.get("account")
+    statement_item = webhook_data.get("statementItem")
+
+    if not account_id or not statement_item:
+        return error_response(
+            message="Invalid webhook payload",
+            status_code=HTTPStatus.BAD_REQUEST,
+        )
+
+    # 2. Get account by account_id from request, then get user
+    account = Account.query.filter_by(account_id=account_id).first()
+    if not account:
+        current_app.logger.warning(
+            f"Webhook received for non-existent account: {account_id}"
+        )
+        return error_response(
+            message="Account not found",
+            status_code=HTTPStatus.NOT_FOUND,
+        )
+
+    user = User.query.get(account.user_id)
+    if not user or not getattr(user, "monobank_token", None):
+        return error_response(
+            message="User monobank token missing",
+            status_code=HTTPStatus.UNAUTHORIZED,
+        )
+
+    # 3 & 4. Verify webhook signature; if invalid, return 403 Forbidden
+    if not x_sign or not current_app.monobank.verify_signature(
+        raw_body, x_sign, user.monobank_token
+    ):
+        current_app.logger.warning(
+            f"Security warning: Invalid webhook signature for user {user.id}"
+        )
+        return error_response(
+            message="Invalid webhook signature",
+            status_code=HTTPStatus.FORBIDDEN,
+        )
+
+    # 5 & 6. Queue asynchronous processing (pass account_id and statementItem)
+    process_webhook_transaction.delay(account_id, statement_item)
+
+    # 7. Return 200 OK immediately
+    return success_response(
+        data={"status": "processing"},
+        message="Webhook received",
+        status_code=HTTPStatus.OK,
+    )

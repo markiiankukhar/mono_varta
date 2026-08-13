@@ -12,6 +12,8 @@ from src.utils.responses import error_response, handle_errors, success_response
 
 from src.tasks.sync import sync_transactions
 
+from src.utils.webhook import get_callback_url
+
 users_bp = Blueprint("users", __name__, url_prefix="/api/users")
 
 EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
@@ -107,6 +109,11 @@ def create_user():
     # 
     # Steps:
     # 1. Get callback URL from config: get_callback_url(current_app)
+    try:
+        callback_url = get_callback_url(current_app)
+        current_app.monobank.setup_webhook(user.monobank_token, callback_url)
+    except Exception as e:
+        current_app.logger.error(f"Failed to setup webhook for user {user.id}: {str(e)}")
     # 2. Call monobank.setup_webhook(user.monobank_token, callback_url)
 
     return success_response(
