@@ -86,7 +86,7 @@ def make_celery(app):
             "args": [],
         },
         "sync-accounts-every-2h": {
-            "task": "ync.sync_user_accounts",
+            "task": "sync.sync_user_accounts",
             "schedule": crontab(hour="*/2", minute=30),
             "args": [],
         },

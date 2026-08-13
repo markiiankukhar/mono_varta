@@ -1,5 +1,5 @@
 """Monobank synchronization tasks."""
-
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 from celery import shared_task
@@ -10,6 +10,11 @@ from src.models.account import Account
 from src.models.jar import Jar
 from src.models.user import User
 from src.models.transaction import Transaction
+
+from sqlalchemy.exc import IntegrityError
+
+from src import celery
+
 
 @shared_task(name="sync.health_check")
 def health_check():
@@ -299,3 +304,86 @@ def sync_transactions(self, account_id):
 # - Task should be fast (<1s) unless DB is slow
 # - If processing falls behind: check Celery worker is running and not overloaded
 # ───────────────────────────────────────────────────────────────────────────────
+logger = logging.getLogger(__name__)
+
+
+@celery.task
+def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
+    """
+    Обробляє одну транзакцію, отриману через Monobank webhook.
+    Виконується асинхронно через Celery.
+    """
+    tx_id = tx_data.get("id")
+
+    try:
+        # 1. Шукаємо акаунт у БД за строковим ідентифікатором Монобанку (account_id)
+        account = db.session.query(Account).filter_by(account_id=monobank_account_id).first()
+
+        # 2. Якщо акаунт не знайдено — логуємо та завершуємо
+        if not account:
+            logger.error(f"[process_webhook_transaction] Account {monobank_account_id} not found for tx {tx_id}")
+            return
+
+        # 3. Перевіряємо, чи транзакція вже існує (ідемпотентність)
+        existing_tx = db.session.query(Transaction).filter_by(
+            account_id=account.id,
+            transaction_id=tx_id
+        ).first()
+
+        # 4. Якщо існує — оновлюємо тільки баланс
+        if existing_tx:
+            logger.info(f"[process_webhook_transaction] Tx {tx_id} already exists. Updating balance only.")
+            account.balance = tx_data.get("balance", account.balance)
+            account.last_sync_time = datetime.now(tz=timezone.utc)
+            db.session.commit()
+            return
+
+        # 5. Створюємо новий об'єкт транзакції
+        new_tx = Transaction(
+            account_id=account.id,
+            transaction_id=tx_id,
+            transaction_time=datetime.fromtimestamp(tx_data["time"], tz=timezone.utc),
+            description=tx_data.get("description"),
+            amount=tx_data["amount"],
+            original_amount=tx_data.get("originalAmount"),
+            currency_code=tx_data["currencyCode"],
+            balance=tx_data["balance"],
+            mcc=tx_data.get("mcc"),
+            merchant_name=tx_data.get("merchantName"),
+            cashback_amount=tx_data.get("cashbackAmount"),
+            commission_rate=tx_data.get("commissionRate"),
+            hold=tx_data.get("hold", False),
+            comment=tx_data.get("comment"),
+            receipt_id=tx_data.get("receiptId"),
+            invoice_id=tx_data.get("invoiceId"),
+            counter_edrpou=tx_data.get("counterEdrpou"),
+            counter_iban=tx_data.get("counterIban"),
+            counter_name=tx_data.get("counterName")
+        )
+        db.session.add(new_tx)
+
+        # 6. Оновлюємо баланс акаунту та час останньої синхронізації
+        account.balance = tx_data["balance"]
+        account.last_sync_time = datetime.now(tz=timezone.utc)
+
+        # 7. Зберігаємо зміни
+        db.session.commit()
+        logger.info(f"[process_webhook_transaction] Processed tx {tx_id} for account {monobank_account_id}")
+
+    except IntegrityError:
+        db.session.rollback()
+        logger.warning(f"[process_webhook_transaction] IntegrityError: tx {tx_id} duplicate inserted concurrently")
+
+        try:
+            acc = db.session.query(Account).filter_by(account_id=monobank_account_id).first()
+            if acc and "balance" in tx_data:
+                acc.balance = tx_data["balance"]
+                acc.last_sync_time = datetime.now(tz=timezone.utc)
+                db.session.commit()
+        except Exception as e:
+            db.session.rollback()
+            logger.error(f"[process_webhook_transaction] Failed to update balance on retry for tx {tx_id}: {e}")
+
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"[process_webhook_transaction] Error processing tx {tx_id} for account {monobank_account_id}: {str(e)}", exc_info=True)

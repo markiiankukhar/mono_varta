@@ -159,7 +159,7 @@ services:
   # Set in .env: WEBHOOK_HOST=https://abc123.ngrok.io
   ngrok:
     image: ngrok/ngrok:latest
-    command: http web:5000 --authtoken ${NGROK_AUTHTOKEN}
+    command: http web:5000 --url=valium-impotence-phrasing.ngrok-free.dev --authtoken ${NGROK_AUTHTOKEN}
     ports:
       - "4040:4040"  # ngrok dashboard (inspect webhooks, traffic)
     environment:

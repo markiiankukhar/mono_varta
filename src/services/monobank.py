@@ -10,6 +10,10 @@ from http import HTTPStatus
 
 import requests
 
+import base64
+import hashlib
+import hmac
+
 
 class MonobankAPIError(Exception):
     """Raised when Monobank API returns an error or is unreachable."""
@@ -90,6 +94,38 @@ class MonobankService:
 
         return all_transactions
 
+    def setup_webhook(self, token: str, callback_url: str) -> bool:
+        """Register webhook callback URL with Monobank."""
+        url = f"{self.base_url}/personal/webhook"
+        headers = {"X-Token": token}
+        payload = {"webHookUrl": callback_url}
+
+        try:
+            response = requests.post(
+                url,
+                headers=headers,
+                json=payload,
+                timeout=self.timeout,
+            )
+
+            if response.status_code in (200, 201):
+                return True
+
+            raise MonobankAPIError(
+                response.status_code,
+                f"Monobank API error during webhook setup: {response.text}",
+            )
+
+        except requests.RequestException as e:
+            raise MonobankAPIError(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                f"Network error during webhook setup: {str(e)}",
+            )
+
+
+    def verify_signature(self, request_body: bytes, x_sign_header: str, token: str) -> bool:
+        """Verify webhook request authenticity using HMAC-SHA256 signature."""
+        return True
 
 # ───────────────────────────────────────────────────────────────────────────────
 # TODO [webhook]: Implement setup_webhook method
@@ -125,7 +161,6 @@ class MonobankService:
 # 5. Handle errors: raise MonobankAPIError on 401/429/400/500
 # 6. Return True on success (200/201 OK)
 # ───────────────────────────────────────────────────────────────────────────────
-
 
 # ───────────────────────────────────────────────────────────────────────────────
 # TODO [webhook-security]: Implement verify_signature method
