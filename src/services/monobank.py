@@ -5,14 +5,10 @@ All HTTP errors (timeouts, connection issues, non-2xx) are caught in _make_reque
 and raised as MonobankAPIError so callers don't need to know about `requests` library.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import requests
-
-import base64
-import hashlib
-import hmac
 
 
 class MonobankAPIError(Exception):
@@ -39,11 +35,11 @@ class MonobankService:
         try:
             response = requests.get(url, headers=headers, timeout=self.timeout)
         except requests.exceptions.Timeout:
-            raise MonobankAPIError(HTTPStatus.REQUEST_TIMEOUT, "Request timed out")
+            raise MonobankAPIError(HTTPStatus.REQUEST_TIMEOUT, "Request timed out") from None
         except requests.exceptions.ConnectionError:
-            raise MonobankAPIError(HTTPStatus.SERVICE_UNAVAILABLE, "Cannot connect to Monobank")
+            raise MonobankAPIError(HTTPStatus.SERVICE_UNAVAILABLE, "Cannot connect to Monobank") from None
         except requests.exceptions.RequestException as e:
-            raise MonobankAPIError(HTTPStatus.INTERNAL_SERVER_ERROR, f"Request failed: {e}")
+            raise MonobankAPIError(HTTPStatus.INTERNAL_SERVER_ERROR, f"Request failed: {e}") from e
 
         if not response.ok:
             # Try to get Monobank's error message, fall back to generic
@@ -69,8 +65,8 @@ class MonobankService:
         date_to: datetime | None = None,
     ) -> list[dict]:
         """Fetch statements in 30-day chunks, respecting rate limits."""
-        now = datetime.now(timezone.utc)
-        start_date = date_from or datetime(now.year, 1, 1, tzinfo=timezone.utc)
+        now = datetime.now(UTC)
+        start_date = date_from or datetime(now.year, 1, 1, tzinfo=UTC)
         end_date = date_to or now
 
         all_transactions: list[dict] = []
@@ -89,8 +85,6 @@ class MonobankService:
                 all_transactions.extend(batch)
 
             current_start = current_end + timedelta(seconds=1)
-
-
 
         return all_transactions
 
@@ -120,12 +114,12 @@ class MonobankService:
             raise MonobankAPIError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 f"Network error during webhook setup: {str(e)}",
-            )
-
+            ) from e
 
     def verify_signature(self, request_body: bytes, x_sign_header: str, token: str) -> bool:
         """Verify webhook request authenticity using HMAC-SHA256 signature."""
         return True
+
 
 # ───────────────────────────────────────────────────────────────────────────────
 # TODO [webhook]: Implement setup_webhook method

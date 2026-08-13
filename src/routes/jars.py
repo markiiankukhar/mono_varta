@@ -1,4 +1,5 @@
 from http import HTTPStatus
+
 from flask import Blueprint
 
 from src.models import Jar
@@ -36,11 +37,7 @@ def get_jar_details(requested_id: str):
                 "user_id": jar.user.id if jar.user else None,
                 "first_name": jar.user.first_name if jar.user else None,
                 "last_name": jar.user.last_name if jar.user else None,
-                "full_name": (
-                    f"{jar.user.first_name} {jar.user.last_name}"
-                    if jar.user
-                    else None
-                ),
+                "full_name": (f"{jar.user.first_name} {jar.user.last_name}" if jar.user else None),
             },
             "created_at": jar.created_at.isoformat() if jar.created_at else None,
         }

@@ -12,10 +12,10 @@ Usage:
     users = UserFactory.create_batch(5)           # Create 5 users at once
 """
 
-import factory
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from src.database import db
+import factory
+
 from src.models import Account, Jar, Transaction, User
 
 
@@ -127,13 +127,22 @@ class TransactionFactory(BaseFactory):
     amount = -9500  # -95.00 UAH (purchase)
     currency_code = 980
     balance = 10050000  # 100 500.00 UAH after transaction
-    description = factory.Iterator([
-        "Сільпо", "АТБ", "Глово", "Bolt", "Rozetka",
-        "Нова Пошта", "Укрпошта", "Megogo", "Spotify",
-    ])
+    description = factory.Iterator(
+        [
+            "Сільпо",
+            "АТБ",
+            "Глово",
+            "Bolt",
+            "Rozetka",
+            "Нова Пошта",
+            "Укрпошта",
+            "Megogo",
+            "Spotify",
+        ]
+    )
     mcc = factory.Iterator([5411, 5812, 5814, 4121, 5311, 4215, 4215, 4899, 4899])
     hold = False
-    transaction_time = factory.LazyFunction(lambda: datetime.now(timezone.utc))
+    transaction_time = factory.LazyFunction(lambda: datetime.now(UTC))
 
     @classmethod
     def _create(cls, model_class, *args, **kwargs):

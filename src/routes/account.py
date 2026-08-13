@@ -1,9 +1,10 @@
 from http import HTTPStatus
+
 from flask import Blueprint
 from sqlalchemy import func
 
 from src.models import Account, Transaction
-from src.utils.responses import handle_errors, success_response, error_response
+from src.utils.responses import error_response, handle_errors, success_response
 
 account_bp = Blueprint("accounts", __name__, url_prefix="/api/accounts")
 
@@ -20,20 +21,12 @@ def get_account_details(requested_id: str):
             status_code=HTTPStatus.NOT_FOUND,
         )
 
-    stats = (
-        account.transactions
-        .with_entities(
-            func.count(Transaction.id).label("transactions_count"),
-            func.max(Transaction.transaction_time).label("last_transaction_time"),
-        )
-        .first()
-    )
+    stats = account.transactions.with_entities(
+        func.count(Transaction.id).label("transactions_count"),
+        func.max(Transaction.transaction_time).label("last_transaction_time"),
+    ).first()
 
-    last_tx_time = (
-        stats.last_transaction_time.isoformat()
-        if stats and stats.last_transaction_time
-        else None
-    )
+    last_tx_time = stats.last_transaction_time.isoformat() if stats and stats.last_transaction_time else None
 
     data = {
         "account": {

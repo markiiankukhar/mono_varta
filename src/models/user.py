@@ -1,9 +1,10 @@
+from datetime import UTC, datetime
+
 from src.database import db
-from datetime import datetime, timezone
 
 
 class User(db.Model):
-    __tablename__ = 'users'
+    __tablename__ = "users"
 
     id = db.Column(db.Integer, primary_key=True)
     first_name = db.Column(db.String(100), nullable=False)
@@ -13,8 +14,10 @@ class User(db.Model):
     client_id = db.Column(db.String(50), unique=True, nullable=True)
     # Webhook fields for Monobank callback registration
     # monbank_webhook_verified = db.Column(db.Boolean, nullable=True, default=False)
-    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
-    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
 
     accounts = db.relationship("Account", back_populates="user", lazy="selectin", cascade="all, delete-orphan")
     jars = db.relationship("Jar", back_populates="user", lazy="selectin", cascade="all, delete-orphan")

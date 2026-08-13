@@ -40,12 +40,7 @@ def get_account_transactions(requested_id: str):
     if mcc:
         query = query.filter(Transaction.mcc == int(mcc))
 
-    transactions = (
-        query.order_by(desc(Transaction.transaction_time))
-        .limit(limit)
-        .offset(offset)
-        .all()
-    )
+    transactions = query.order_by(desc(Transaction.transaction_time)).limit(limit).offset(offset).all()
 
     data = {
         "account_id": account.account_id,
@@ -58,11 +53,7 @@ def get_account_transactions(requested_id: str):
                 "amount": tx.amount,
                 "description": tx.description,
                 "mcc": tx.mcc,
-                "transaction_time": (
-                    tx.transaction_time.isoformat()
-                    if tx.transaction_time
-                    else None
-                ),
+                "transaction_time": (tx.transaction_time.isoformat() if tx.transaction_time else None),
             }
             for tx in transactions
         ],

@@ -8,7 +8,6 @@ import pytest
 
 from tests.factories import AccountFactory, JarFactory, UserFactory
 
-
 # ═══════════════════════════════════════════════════════════════════════════════
 # GET /api/users/{id} — Full test coverage
 # ═══════════════════════════════════════════════════════════════════════════════

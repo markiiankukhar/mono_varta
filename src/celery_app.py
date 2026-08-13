@@ -29,6 +29,7 @@ Why a separate file?
 from celery import Celery
 from celery.schedules import crontab
 
+
 def make_celery(app):
     """
     Create a Celery instance tied to the Flask app.
@@ -50,30 +51,25 @@ def make_celery(app):
         # ─── Core Settings ───
         broker_url=app.config["CELERY_BROKER_URL"],
         result_backend=app.config["CELERY_RESULT_BACKEND"],
-
         # ─── Serialization ───
         # JSON is safer than pickle (default) — pickle can execute arbitrary code.
         # Always use JSON for task messages and results.
         task_serializer="json",
         result_serializer="json",
         accept_content=["json"],
-
         # ─── Timezone ───
         # Use UTC inside Celery to avoid daylight saving issues.
         timezone="UTC",
         enable_utc=True,
-
         # ─── Task Behavior ───
         # Late ack: acknowledge task AFTER it finishes (not before).
         # If the worker crashes mid-task, the task will be retried.
         task_acks_late=True,
-
         # Don't store results for tasks that don't need them (saves Redis memory).
         # Override per-task with @shared_task(ignore_result=False) when you need results.
         task_ignore_result=True,
-
         task_default_retry_delay=60,  # Wait 60s before retry (matches Monobank rate limit)
-        task_max_retries=3, # Max 3 retries per task
+        task_max_retries=3,  # Max 3 retries per task
     )
 
     # Tell Celery where to find task functions.
@@ -90,10 +86,10 @@ def make_celery(app):
             "schedule": crontab(hour="*/2", minute=30),
             "args": [],
         },
-        }
+    }
     celery.conf.update(
-        task_default_retry_delay=60,    # Wait 60s before retry (matches Monobank rate limit)
-        task_max_retries=3,             # Max 3 retries per task
+        task_default_retry_delay=60,  # Wait 60s before retry (matches Monobank rate limit)
+        task_max_retries=3,  # Max 3 retries per task
     )
 
     class ContextTask(celery.Task):

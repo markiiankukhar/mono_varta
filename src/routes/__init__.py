@@ -1,4 +1,5 @@
 from flask import Flask
+
 from src.routes.account import account_bp
 from src.routes.jars import jars_bp
 from src.routes.transaction import transactions_bp

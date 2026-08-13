@@ -24,10 +24,10 @@ class Config:
     #   - HTTP allowed for localhost/testing
     #   - Examples: https://abc123.ngrok.io, https://api.example.com, http://localhost:5000
     WEBHOOK_HOST = os.environ.get("WEBHOOK_HOST", "http://localhost:5000")
-    
+
     # Webhook callback endpoint path (fixed, no need to configure)
     WEBHOOK_ENDPOINT = "/api/webhooks/transactions"
-    
+
     # Full callback URL is: WEBHOOK_HOST + WEBHOOK_ENDPOINT
     # Example: http://localhost:5000/api/webhooks/transactions
 

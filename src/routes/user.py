@@ -8,10 +8,8 @@ from flask import Blueprint, current_app, request
 from src.database import db
 from src.models import Account, Jar, User
 from src.services.monobank import MonobankAPIError
-from src.utils.responses import error_response, handle_errors, success_response
-
 from src.tasks.sync import sync_transactions
-
+from src.utils.responses import error_response, handle_errors, success_response
 from src.utils.webhook import get_callback_url
 
 users_bp = Blueprint("users", __name__, url_prefix="/api/users")
@@ -78,26 +76,30 @@ def create_user():
     db.session.flush()
 
     for jar_data in client_data.get("jars", []):
-        db.session.add(Jar(
-            jar_id=jar_data.get("id"),
-            user_id=user.id,
-            title=jar_data.get("title"),
-            description=jar_data.get("description"),
-            currency_code=jar_data.get("currencyCode"),
-            balance=jar_data.get("balance", 0),
-            goal=jar_data.get("goal", 0),
-        ))
+        db.session.add(
+            Jar(
+                jar_id=jar_data.get("id"),
+                user_id=user.id,
+                title=jar_data.get("title"),
+                description=jar_data.get("description"),
+                currency_code=jar_data.get("currencyCode"),
+                balance=jar_data.get("balance", 0),
+                goal=jar_data.get("goal", 0),
+            )
+        )
 
     for account_data in client_data.get("accounts", []):
-        db.session.add(Account(
-            account_id=account_data.get("id"),
-            user_id=user.id,
-            currency_code=account_data.get("currencyCode"),
-            balance=account_data.get("balance", 0),
-            credit_limit=account_data.get("creditLimit", 0),
-            type=account_data.get("type"),
-            iban=account_data.get("iban"),
-        ))
+        db.session.add(
+            Account(
+                account_id=account_data.get("id"),
+                user_id=user.id,
+                currency_code=account_data.get("currencyCode"),
+                balance=account_data.get("balance", 0),
+                credit_limit=account_data.get("creditLimit", 0),
+                type=account_data.get("type"),
+                iban=account_data.get("iban"),
+            )
+        )
 
     db.session.commit()
 
@@ -106,7 +108,7 @@ def create_user():
 
     # TODO [webhook]: Setup webhook for user
     # After user creation, register webhook with Monobank so we receive real-time transaction updates.
-    # 
+    #
     # Steps:
     # 1. Get callback URL from config: get_callback_url(current_app)
     try:

@@ -1,19 +1,19 @@
 """Monobank synchronization tasks."""
+
 import logging
 import time
-from datetime import datetime, timedelta, timezone
-from celery import shared_task
+from datetime import UTC, datetime, timedelta
+
 import requests
-
-from src.database import db
-from src.models.account import Account
-from src.models.jar import Jar
-from src.models.user import User
-from src.models.transaction import Transaction
-
+from celery import shared_task
 from sqlalchemy.exc import IntegrityError
 
 from src import celery
+from src.database import db
+from src.models.account import Account
+from src.models.jar import Jar
+from src.models.transaction import Transaction
+from src.models.user import User
 
 
 @shared_task(name="sync.health_check")
@@ -48,7 +48,7 @@ def sync_user_accounts(self, user_id):
         # Обробка Rate Limit (429) — повтор через 60 секунд
         if e.response is not None and e.response.status_code == 429:
             print(f"[sync_user_accounts] Rate limit hit for user {user_id}. Retrying in 60s...")
-            raise self.retry(exc=e, countdown=60)
+            raise self.retry(exc=e, countdown=60) from e
         raise
 
     # TODO [small-fix]: user doesn't have name column
@@ -72,10 +72,7 @@ def sync_user_accounts(self, user_id):
     for acc_data in data.get("accounts", []):
         account_id_str = acc_data["id"]
 
-        account = db.session.query(Account).filter_by(
-            user_id=user.id,
-            account_id=account_id_str
-        ).first()
+        account = db.session.query(Account).filter_by(user_id=user.id, account_id=account_id_str).first()
         if not account:
             account = Account(
                 user_id=user.id,
@@ -96,11 +93,8 @@ def sync_user_accounts(self, user_id):
     for jar_data in data.get("jars", []):
         jar_id_str = jar_data["id"]
 
-        jar = db.session.query(Jar).filter_by(
-            user_id=user.id,
-            jar_id=jar_id_str
-        ).first()
-        #jar = next((j for j in user.jars if j.jar_id == jar_id_str), None)
+        jar = db.session.query(Jar).filter_by(user_id=user.id, jar_id=jar_id_str).first()
+        # jar = next((j for j in user.jars if j.jar_id == jar_id_str), None)
 
         if not jar:
             jar = Jar(
@@ -138,12 +132,12 @@ def sync_transactions(self, account_id):
         print(f"[sync_transactions] Account {account_id} not found, skipping.")
         return
 
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
 
     # TODO [small-fix]: let's sync from beggining of 2026 year in case of first sync
     start_time = account.last_sync_time or (now - timedelta(days=30))
     if start_time.tzinfo is None:
-        start_time = start_time.replace(tzinfo=timezone.utc)
+        start_time = start_time.replace(tzinfo=UTC)
 
     current_from = int(start_time.timestamp())
     target_to = int(now.timestamp())
@@ -160,9 +154,8 @@ def sync_transactions(self, account_id):
     # TODO [small-fix]: what if we have 1 milion transactions?
     # it's better to use bulk merge
     existing_tx_ids = set(
-        tx_id for (tx_id,) in db.session.query(Transaction.transaction_id)
-        .filter(Transaction.account_id == account.id)
-        .all()
+        tx_id
+        for (tx_id,) in db.session.query(Transaction.transaction_id).filter(Transaction.account_id == account.id).all()
     )
 
     # 2. Iterate through period using 31-day chunks
@@ -181,7 +174,7 @@ def sync_transactions(self, account_id):
             # Handle rate limit (1 request per 60s)
             if e.response is not None and e.response.status_code == 429:
                 print(f"[sync_transactions] Rate limit hit for account {account_id}. Retrying in 60s...")
-                raise self.retry(exc=e, countdown=60)
+                raise self.retry(exc=e, countdown=60) from e
             raise
 
         # 3. Process transactions & deduplicate
@@ -190,17 +183,19 @@ def sync_transactions(self, account_id):
             for tx in transactions:
                 tx_id = tx["id"]
                 if tx_id not in existing_tx_ids:
-                    mappings.append({
-                        "account_id": account.id,
-                        "transaction_id": tx_id,
-                        "transaction_time": datetime.fromtimestamp(tx["time"], tz=timezone.utc),
-                        "description": tx.get("description"),
-                        "amount": tx["amount"],
-                        "currency_code": tx["currencyCode"],
-                        "balance": tx["balance"],
-                        "mcc": tx.get("mcc"),
-                        "hold": tx.get("hold", False),
-                    })
+                    mappings.append(
+                        {
+                            "account_id": account.id,
+                            "transaction_id": tx_id,
+                            "transaction_time": datetime.fromtimestamp(tx["time"], tz=UTC),
+                            "description": tx.get("description"),
+                            "amount": tx["amount"],
+                            "currency_code": tx["currencyCode"],
+                            "balance": tx["balance"],
+                            "mcc": tx.get("mcc"),
+                            "hold": tx.get("hold", False),
+                        }
+                    )
                     # Додаємо у set, щоб уникнути дублів всередині однієї пачки
                     existing_tx_ids.add(tx_id)
 
@@ -325,16 +320,13 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
             return
 
         # 3. Перевіряємо, чи транзакція вже існує (ідемпотентність)
-        existing_tx = db.session.query(Transaction).filter_by(
-            account_id=account.id,
-            transaction_id=tx_id
-        ).first()
+        existing_tx = db.session.query(Transaction).filter_by(account_id=account.id, transaction_id=tx_id).first()
 
         # 4. Якщо існує — оновлюємо тільки баланс
         if existing_tx:
             logger.info(f"[process_webhook_transaction] Tx {tx_id} already exists. Updating balance only.")
             account.balance = tx_data.get("balance", account.balance)
-            account.last_sync_time = datetime.now(tz=timezone.utc)
+            account.last_sync_time = datetime.now(tz=UTC)
             db.session.commit()
             return
 
@@ -342,7 +334,7 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
         new_tx = Transaction(
             account_id=account.id,
             transaction_id=tx_id,
-            transaction_time=datetime.fromtimestamp(tx_data["time"], tz=timezone.utc),
+            transaction_time=datetime.fromtimestamp(tx_data["time"], tz=UTC),
             description=tx_data.get("description"),
             amount=tx_data["amount"],
             original_amount=tx_data.get("originalAmount"),
@@ -358,13 +350,13 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
             invoice_id=tx_data.get("invoiceId"),
             counter_edrpou=tx_data.get("counterEdrpou"),
             counter_iban=tx_data.get("counterIban"),
-            counter_name=tx_data.get("counterName")
+            counter_name=tx_data.get("counterName"),
         )
         db.session.add(new_tx)
 
         # 6. Оновлюємо баланс акаунту та час останньої синхронізації
         account.balance = tx_data["balance"]
-        account.last_sync_time = datetime.now(tz=timezone.utc)
+        account.last_sync_time = datetime.now(tz=UTC)
 
         # 7. Зберігаємо зміни
         db.session.commit()
@@ -378,7 +370,7 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
             acc = db.session.query(Account).filter_by(account_id=monobank_account_id).first()
             if acc and "balance" in tx_data:
                 acc.balance = tx_data["balance"]
-                acc.last_sync_time = datetime.now(tz=timezone.utc)
+                acc.last_sync_time = datetime.now(tz=UTC)
                 db.session.commit()
         except Exception as e:
             db.session.rollback()
@@ -386,4 +378,7 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
 
     except Exception as e:
         db.session.rollback()
-        logger.error(f"[process_webhook_transaction] Error processing tx {tx_id} for account {monobank_account_id}: {str(e)}", exc_info=True)
+        logger.error(
+            f"[process_webhook_transaction] Error processing tx {tx_id} for account {monobank_account_id}: {str(e)}",
+            exc_info=True,
+        )
