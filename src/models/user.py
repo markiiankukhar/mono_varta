@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
 
 from src.database import db
-
+from sqlalchemy.ext.hybrid import hybrid_property
+from src.utils.encryption import encrypt_token, decrypt_token
 
 class User(db.Model):
     __tablename__ = "users"
@@ -10,14 +11,12 @@ class User(db.Model):
     first_name = db.Column(db.String(100), nullable=False)
     last_name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(255), unique=True, nullable=False)
-    monobank_token = db.Column(db.String(255), unique=True, nullable=False)
+    _monobank_token = db.Column("monobank_token", db.String(500), unique=True, nullable=False)
     client_id = db.Column(db.String(50), unique=True, nullable=True)
     # Webhook fields for Monobank callback registration
-    # monbank_webhook_verified = db.Column(db.Boolean, nullable=True, default=False)
+    monobank_webhook_verified = db.Column(db.Boolean, nullable=True, default=False)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC))
-    updated_at = db.Column(
-        db.DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
-    )
+    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
 
     accounts = db.relationship("Account", back_populates="user", lazy="selectin", cascade="all, delete-orphan")
     jars = db.relationship("Jar", back_populates="user", lazy="selectin", cascade="all, delete-orphan")
@@ -108,3 +107,13 @@ class User(db.Model):
     # # token = user.monobank_token        → auto-decrypted on read
     #
     # Note: Column size changes from 255 to ~500 because encrypted text is longer than original.
+
+    @hybrid_property
+    def monobank_token(self) -> str:
+        """Decrypt token on read."""
+        return decrypt_token(self._monobank_token)
+
+    @monobank_token.setter
+    def monobank_token(self, value: str):
+        """Encrypt token on write."""
+        self._monobank_token = encrypt_token(value)

@@ -3,6 +3,7 @@
 import logging
 import time
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 
 import requests
 from celery import shared_task
@@ -15,6 +16,26 @@ from src.models.jar import Jar
 from src.models.transaction import Transaction
 from src.models.user import User
 
+from src.services.monobank import MonobankService, MonobankAPIError
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+monobank = MonobankService(base_url="https://api.monobank.ua")
+
+@shared_task(name="sync.sync_all_users")
+def sync_all_users():
+    """Диспетчер: бере тільки ID користувачів для мінімізації RAM."""
+    user_ids = db.session.query(User.id).all()
+    for (user_id,) in user_ids:
+        sync_user_accounts.delay(user_id=user_id)
+
+
+@shared_task(name="sync.sync_all_accounts")
+def sync_all_accounts():
+    """Диспетчер: бере тільки ID акаунтів для мінімізації RAM."""
+    account_ids = db.session.query(Account.id).all()
+    for (account_id,) in account_ids:
+        sync_transactions.delay(account_id=account_id)
 
 @shared_task(name="sync.health_check")
 def health_check():
@@ -23,7 +44,7 @@ def health_check():
     return "ok"
 
 
-@shared_task(bind=True, name="sync.sync_user_accounts", autoretry_for=(requests.exceptions.HTTPError,))
+@shared_task(bind=True, name="sync.sync_user_accounts", autoretry_for=(requests.exceptions.HTTPError, MonobankAPIError))
 def sync_user_accounts(self, user_id):
     """
     Fetch and update accounts + jars for a user from Monobank API.
@@ -35,29 +56,34 @@ def sync_user_accounts(self, user_id):
         print(f"[sync_user_accounts] User {user_id} not found, skipping.")
         return
 
-    # TODO [small-fix]: You have already implemented the following functionality in monobank service
+    #  [small-fix]: You have already implemented the following functionality in monobank service
     # Call Monobank GET /personal/client-info
-    url = "https://api.monobank.ua/personal/client-info"
-    headers = {"X-Token": user.monobank_token}
-
     try:
-        response = requests.get(url, headers=headers, timeout=30)
-        response.raise_for_status()
-        data = response.json()
-    except requests.exceptions.HTTPError as e:
+        data = monobank.get_client_info(token=user.monobank_token)
+    except MonobankAPIError as e:
         # Обробка Rate Limit (429) — повтор через 60 секунд
-        if e.response is not None and e.response.status_code == 429:
+        if e.status_code == HTTPStatus.TOO_MANY_REQUESTS:
             print(f"[sync_user_accounts] Rate limit hit for user {user_id}. Retrying in 60s...")
             raise self.retry(exc=e, countdown=60) from e
         raise
 
-    # TODO [small-fix]: user doesn't have name column
+        # Невалідний/прострочений токен — скасовуємо повтори
+        if e.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+            print(f"[sync_user_accounts] Invalid token for user {user_id}. Stopping retries.")
+            return
+
+        raise e
+
+    #  [small-fix]: user doesn't have name column
     if data.get("name"):
-        user.name = data["name"]
+        name_parts = data["name"].strip().split(" ", 1)
+        user.first_name = name_parts[0]
+        if len(name_parts) > 1:
+            user.last_name = name_parts[1]
 
     saved_accounts = []
 
-    # TODO [small-fix]: use merge instead of current logic:
+    # [small-fix]: use merge instead of current logic:
     # account = Account(
     #     user_id=user.id,
     #     account_id=acc_data["id"],
@@ -69,56 +95,56 @@ def sync_user_accounts(self, user_id):
     # )
     # # merge: if unique constraint exists, update; else insert
     # db.session.merge(account)
+    saved_accounts = []
+
+    # 4. Upsert accounts via merge
     for acc_data in data.get("accounts", []):
-        account_id_str = acc_data["id"]
+        existing = db.session.query(Account).filter_by(
+            user_id=user.id,
+            account_id=acc_data["id"]
+        ).first()
 
-        account = db.session.query(Account).filter_by(user_id=user.id, account_id=account_id_str).first()
-        if not account:
-            account = Account(
-                user_id=user.id,
-                account_id=account_id_str,
-            )
-            db.session.add(account)
+        account = Account(
+            id=existing.id if existing else None,
+            user_id=user.id,
+            account_id=acc_data["id"],
+            type=acc_data.get("type"),
+            balance=acc_data.get("balance", 0),
+            currency_code=acc_data.get("currencyCode"),
+            iban=acc_data.get("iban"),
+            credit_limit=acc_data.get("creditLimit"),
+            cashback_type=acc_data.get("cashbackType"),
+            masked_pan=acc_data.get("maskedPan", []),
+        )
+        saved_accounts.append(db.session.merge(account))
 
-        # Оновлюємо поля (upsert)
-        account.type = acc_data.get("type")
-        account.balance = acc_data.get("balance", 0)
-        account.currency_code = acc_data.get("currencyCode")
-        account.iban = acc_data.get("iban")
-        account.masked_pan = acc_data.get("maskedPan", [])
-
-        saved_accounts.append(account)
-
-    # 5. Upsert jars into DB
+    # 5. Upsert jars via merge
     for jar_data in data.get("jars", []):
-        jar_id_str = jar_data["id"]
+        existing = db.session.query(Jar).filter_by(
+            user_id=user.id,
+            jar_id=jar_data["id"]
+        ).first()
 
-        jar = db.session.query(Jar).filter_by(user_id=user.id, jar_id=jar_id_str).first()
-        # jar = next((j for j in user.jars if j.jar_id == jar_id_str), None)
-
-        if not jar:
-            jar = Jar(
-                user_id=user.id,
-                jar_id=jar_id_str,
-            )
-            db.session.add(jar)
-
-        jar.title = jar_data.get("title")
-        jar.balance = jar_data.get("balance", 0)
-        jar.goal = jar_data.get("goal")
-        jar.currency_code = jar_data.get("currencyCode")
+        jar = Jar(
+            id=existing.id if existing else None,
+            user_id=user.id,
+            jar_id=jar_data["id"],
+            title=jar_data.get("title"),
+            description=jar_data.get("description"),
+            balance=jar_data.get("balance", 0),
+            goal=jar_data.get("goal"),
+            currency_code=jar_data.get("currencyCode"),
+        )
+        db.session.merge(jar)
 
     # Зберігаємо акаунти та банки в БД, щоб отримати їхні первинні ключі (account.id)
     db.session.commit()
 
-    for account in saved_accounts:
-        sync_transactions.delay(account.id)
-
     print(f"[sync_user_accounts] Successfully synced accounts & jars for user {user_id}.")
 
 
-# TODO [small-fix]: discover which error should be in autoretry
-@shared_task(bind=True, name="sync.sync_transactions", autoretry_for=(requests.exceptions.HTTPError,))
+#  [small-fix]: discover which error should be in autoretry
+@shared_task(bind=True, name="sync.sync_transactions", autoretry_for=(MonobankAPIError,))
 def sync_transactions(self, account_id):
     """
     Fetch recent transactions for an account from Monobank.
@@ -134,80 +160,83 @@ def sync_transactions(self, account_id):
 
     now = datetime.now(tz=UTC)
 
-    # TODO [small-fix]: let's sync from beggining of 2026 year in case of first sync
-    start_time = account.last_sync_time or (now - timedelta(days=30))
+    #  [small-fix]: let's sync from beggining of 2026 year in case of first sync
+    start_time = account.last_sync_time or datetime(2026, 1, 1, tzinfo=UTC)
     if start_time.tzinfo is None:
         start_time = start_time.replace(tzinfo=UTC)
 
     current_from = int(start_time.timestamp())
     target_to = int(now.timestamp())
 
-    # TODO [small-fix]: the value should be equal to period run
-    if target_to - current_from < 5:
+    #  [small-fix]: the value should be equal to period run
+    PERIOD_RUN_SECONDS = 6 * 3600
+
+    if target_to - current_from < PERIOD_RUN_SECONDS:
         print(f"[sync_transactions] Account {account_id} is up-to-date.")
         return
 
-    # Monobank constraint: max 31 days per request (31 * 86400 seconds)
-    max_chunk_seconds = 31 * 24 * 3600
     token = account.user.monobank_token
 
-    # TODO [small-fix]: what if we have 1 milion transactions?
+    # [small-fix]: reuse exisiting logic in monobank service
+    try:
+        transactions = monobank.get_statements(
+            token=token,
+            account_id=account.account_id,
+            date_from=start_time,
+            date_to=now,
+        )
+    except MonobankAPIError as e:
+        if e.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+            print(f"[sync_transactions] Rate limit hit for account {account_id}. Retrying in 60s...")
+            raise self.retry(exc=e, countdown=60)
+        raise e
+
+    # [small-fix]: what if we have 1 milion transactions?
     # it's better to use bulk merge
-    existing_tx_ids = set(
-        tx_id
-        for (tx_id,) in db.session.query(Transaction.transaction_id).filter(Transaction.account_id == account.id).all()
-    )
+    if transactions:
+        tx_dicts = [
+            {
+                "account_id": account.id,
+                "transaction_id": tx["id"],
+                "transaction_time": datetime.fromtimestamp(tx["time"], tz=UTC),
+                "description": tx.get("description"),
+                "amount": tx["amount"],
+                "original_amount": tx.get("originalAmount"),
+                # Переконуємося, що currency_code не None (беремо з tx або з самого account)
+                "currency_code": tx.get("currencyCode", account.currency_code),
+                "balance": tx.get("balance", 0),
+                "mcc": tx.get("mcc"),
+                "hold": tx.get("hold", False),
+                "merchant_name": tx.get("merchantName"),
+                "cashback_amount": tx.get("cashbackAmount"),
+                "comment": tx.get("comment"),
+                "receipt_id": tx.get("receiptId"),
+                "invoice_id": tx.get("invoiceId"),
+                "counter_edrpou": tx.get("counterEdrpou"),
+                "counter_iban": tx.get("counterIban"),
+                "counter_name": tx.get("counterName"),
+            }
+            for tx in transactions
+        ]
 
-    # 2. Iterate through period using 31-day chunks
-    while current_from < target_to:
-        current_to = min(current_from + max_chunk_seconds, target_to)
+        # Батчинг порціями по 1000 записів для захисту від переповнення пам'яті та лімітів PostgreSQL
+        BATCH_SIZE = 1000
+        for i in range(0, len(tx_dicts), BATCH_SIZE):
+            batch = tx_dicts[i:i + BATCH_SIZE]
 
-        # TODO [small-fix]: reuse exisiting logic in monobank service
-        url = f"https://api.monobank.ua/personal/statement/{account.account_id}/{current_from}/{current_to}"
-        headers = {"X-Token": token}
+            stmt = pg_insert(Transaction).values(batch)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["transaction_id"],
+                set_={
+                    "amount": stmt.excluded.amount,
+                    "balance": stmt.excluded.balance,
+                    "hold": stmt.excluded.hold,
+                    "description": stmt.excluded.description,
+                    "updated_at": datetime.now(UTC),
+                },
+            )
 
-        try:
-            response = requests.get(url, headers=headers, timeout=30)
-            response.raise_for_status()
-            transactions = response.json()
-        except requests.exceptions.HTTPError as e:
-            # Handle rate limit (1 request per 60s)
-            if e.response is not None and e.response.status_code == 429:
-                print(f"[sync_transactions] Rate limit hit for account {account_id}. Retrying in 60s...")
-                raise self.retry(exc=e, countdown=60) from e
-            raise
-
-        # 3. Process transactions & deduplicate
-        if transactions:
-            mappings = []
-            for tx in transactions:
-                tx_id = tx["id"]
-                if tx_id not in existing_tx_ids:
-                    mappings.append(
-                        {
-                            "account_id": account.id,
-                            "transaction_id": tx_id,
-                            "transaction_time": datetime.fromtimestamp(tx["time"], tz=UTC),
-                            "description": tx.get("description"),
-                            "amount": tx["amount"],
-                            "currency_code": tx["currencyCode"],
-                            "balance": tx["balance"],
-                            "mcc": tx.get("mcc"),
-                            "hold": tx.get("hold", False),
-                        }
-                    )
-                    # Додаємо у set, щоб уникнути дублів всередині однієї пачки
-                    existing_tx_ids.add(tx_id)
-
-            # 4. Perform bulk insert
-            if mappings:
-                db.session.bulk_insert_mappings(Transaction, mappings)
-
-        current_from = current_to
-
-        # Пауза 60 секунд між запитами, якщо лишилися ще чанки (дотримання Rate Limit)
-        if current_from < target_to:
-            time.sleep(60)
+            db.session.execute(stmt)
 
     # 5. Update account.last_sync_time and save changes
     account.last_sync_time = now
@@ -216,7 +245,7 @@ def sync_transactions(self, account_id):
 
 
 # ───────────────────────────────────────────────────────────────────────────────
-# TODO [webhook]: Implement store_monobank_transaction(account_id, tx_data) task
+#  [webhook]: Implement store_monobank_transaction(account_id, tx_data) task
 # ───────────────────────────────────────────────────────────────────────────────
 # Implement this fucntion in separate file
 # Purpose: Process a single transaction received via webhook (called from webhook endpoint)
@@ -302,7 +331,7 @@ def sync_transactions(self, account_id):
 logger = logging.getLogger(__name__)
 
 
-@celery.task
+@shared_task
 def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
     """
     Обробляє одну транзакцію, отриману через Monobank webhook.
@@ -338,7 +367,7 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
             description=tx_data.get("description"),
             amount=tx_data["amount"],
             original_amount=tx_data.get("originalAmount"),
-            currency_code=tx_data["currencyCode"],
+            currency_code=tx_data.get("currencyCode", account.currency_code),
             balance=tx_data["balance"],
             mcc=tx_data.get("mcc"),
             merchant_name=tx_data.get("merchantName"),

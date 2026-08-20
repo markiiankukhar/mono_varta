@@ -122,7 +122,7 @@ class MonobankService:
 
 
 # ───────────────────────────────────────────────────────────────────────────────
-# TODO [webhook]: Implement setup_webhook method
+#  [webhook]: Implement setup_webhook method
 # ───────────────────────────────────────────────────────────────────────────────
 #
 # Purpose: Register webhook callback URL with Monobank.

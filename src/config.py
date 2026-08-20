@@ -32,6 +32,8 @@ class Config:
     # Example: http://localhost:5000/api/webhooks/transactions
 
 
+    ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY")
+
 class DevelopmentConfig(Config):
     """Local development settings."""
 

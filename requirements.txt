@@ -95,3 +95,4 @@ wcwidth==0.8.2
     # via prompt-toolkit
 werkzeug==3.1.8
     # via flask
+cryptography==41.0.0

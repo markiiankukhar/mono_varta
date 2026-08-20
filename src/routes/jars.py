@@ -32,12 +32,16 @@ def get_jar_details(requested_id: str):
             "progress_percent": jar.goal_progress_percent,
             "left_to_gather": jar.goal_leftover,
             "is_completed": jar.is_goal_completed,
-            # TODO [small-fix]: jar can't be without user
+            #[small-fix]: jar can't be without user
             "owner": {
-                "user_id": jar.user.id if jar.user else None,
-                "first_name": jar.user.first_name if jar.user else None,
-                "last_name": jar.user.last_name if jar.user else None,
-                "full_name": (f"{jar.user.first_name} {jar.user.last_name}" if jar.user else None),
+                "user_id": jar.user.id,
+                "first_name": jar.user.first_name,
+                "last_name": jar.user.last_name,
+                "full_name": (
+                    f"{jar.user.first_name} {jar.user.last_name}"
+                    if jar.user
+                    else None
+                ),
             },
             "created_at": jar.created_at.isoformat() if jar.created_at else None,
         }
