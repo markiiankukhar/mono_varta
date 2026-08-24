@@ -74,3 +74,50 @@ def session(db):
         factory_cls._meta.sqlalchemy_session = db.session
 
     return db.session
+
+
+# ─── AUTH FIXTURES ────────────────────────────────────────────────────────────
+# TODO [AUTH]: Uncomment these after implementing AuthService and jwt_required.
+# Install: uv add --extra test fakeredis
+#
+# @pytest.fixture(scope="function")
+# def mock_redis(app):
+#     """Replace app.redis with a fake in-memory Redis for tests.
+#
+#     Why: Tests shouldn't depend on a running Redis server.
+#     fakeredis behaves identically to real Redis but runs in-memory.
+#
+#     Install: uv add --extra test fakeredis
+#     """
+#     import fakeredis
+#     fake = fakeredis.FakeRedis(decode_responses=True)
+#     app.redis = fake
+#     yield fake
+#     fake.flushall()
+#
+#
+# @pytest.fixture(scope="function")
+# def auth_headers(app, session, mock_redis):
+#     """Helper that creates a user and returns auth headers for requests.
+#
+#     Usage:
+#         def test_something(client, auth_headers):
+#             user, headers = auth_headers()
+#             response = client.get(f"/api/users/{user.id}", headers=headers)
+#
+#     Returns a factory function so you can create multiple authenticated users.
+#     """
+#     from tests.factories import UserFactory
+#     from src.services.auth_service import AuthService
+#
+#     def _make(user=None):
+#         if user is None:
+#             user = UserFactory()
+#             user.set_password("testpassword123")
+#             session.commit()
+#         auth_service = AuthService(redis_client=app.redis)
+#         tokens = auth_service.create_token_pair(user.id)
+#         headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+#         return user, headers
+#
+#     return _make

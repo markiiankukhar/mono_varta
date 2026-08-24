@@ -15,7 +15,7 @@ from src.models.jar import Jar
 from src.models.transaction import Transaction
 from src.models.user import User
 
-from src.services.monobank import MonobankService, MonobankAPIError
+from src.services.monobank_service import MonobankService, MonobankAPIError
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -41,24 +41,26 @@ def sync_all_users():
 def sync_user(self, user_id):
     """
     Fetch and update accounts + jars for a user from Monobank API.
-    Triggered from: POST /api/users (after user registration)
+    Triggered from: POST /api/users/<id>/bank-token (after linking)
     """
-    # Load user from DB by user_id
     user = db.session.get(User, user_id)
     if not user:
         print(f"[sync_user_accounts] User {user_id} not found, skipping.")
         return
 
-    #  [small-fix]: You have already implemented the following functionality in monobank service
+    mono_conn = user.monobank_connection
+    if not mono_conn:
+        print(f"[sync_user_accounts] User {user_id} has no Monobank connection, skipping.")
+        return
+
     # Call Monobank GET /personal/client-info
     try:
-        data = monobank.get_client_info(token=user.monobank_token)
+        data = monobank.get_client_info(token=mono_conn.token)
     except MonobankAPIError as e:
         # Обробка Rate Limit (429) — повтор через 60 секунд
         if e.status_code == HTTPStatus.TOO_MANY_REQUESTS:
             print(f"[sync_user_accounts] Rate limit hit for user {user_id}. Retrying in 60s...")
             raise self.retry(exc=e, countdown=60) from e
-        raise
 
         # Невалідний/прострочений токен — скасовуємо повтори
         if e.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
@@ -67,7 +69,7 @@ def sync_user(self, user_id):
 
         raise e
 
-    #  [small-fix]: user doesn't have name column
+    # Update user's name if available and not set
     if data.get("name"):
         name_parts = data["name"].strip().split(" ", 1)
         user.first_name = name_parts[0]
@@ -76,22 +78,7 @@ def sync_user(self, user_id):
 
     saved_accounts = []
 
-    # [small-fix]: use merge instead of current logic:
-    # account = Account(
-    #     user_id=user.id,
-    #     account_id=acc_data["id"],
-    #     type=acc_data.get("type"),
-    #     balance=acc_data.get("balance", 0),
-    #     currency_code=acc_data.get("currencyCode"),
-    #     iban=acc_data.get("iban"),
-    #     masked_pan=acc_data.get("maskedPan", []),
-    # )
-    # # merge: if unique constraint exists, update; else insert
-    # db.session.merge(account)
-    saved_accounts = []
-
-    sync_transactions_tasks = []
-    # 4. Upsert accounts via merge
+    # Upsert accounts via merge
     for acc_data in data.get("accounts", []):
         existing = db.session.query(Account).filter_by(
             user_id=user.id,
@@ -112,7 +99,6 @@ def sync_user(self, user_id):
         )
         saved_accounts.append(db.session.merge(account))
 
-
     db.session.commit()
     db.session.refresh(user)
 
@@ -120,9 +106,10 @@ def sync_user(self, user_id):
         sync_transactions.si(account_id=account.id).set(countdown=60 if i > 0 else 0)
         for i, account in enumerate(user.accounts)
     ]
-    chain(*sync_transactions_tasks).apply_async()
+    if sync_transactions_tasks:
+        chain(*sync_transactions_tasks).apply_async()
 
-    # 5. Upsert jars via merge
+    # Upsert jars via merge
     for jar_data in data.get("jars", []):
         existing = db.session.query(Jar).filter_by(
             user_id=user.id,
@@ -141,20 +128,18 @@ def sync_user(self, user_id):
         )
         db.session.merge(jar)
 
-    # Зберігаємо акаунти та банки в БД, щоб отримати їхні первинні ключі (account.id)
     db.session.commit()
 
     print(f"[sync_user_accounts] Successfully synced accounts & jars for user {user_id}.")
 
 
-#  [small-fix]: discover which error should be in autoretry
 @shared_task(bind=True, name="sync.sync_transactions", autoretry_for=(MonobankAPIError,))
 def sync_transactions(self, account_id):
     """
     Fetch recent transactions for an account from Monobank.
 
     Triggered from:
-        - POST /api/users route (after accounts are saved)
+        - POST /api/users/<id>/bank-token (after accounts are saved)
         - Celery Beat schedule (periodic, e.g., every 6 hours)
     """
     account = db.session.get(Account, account_id)
@@ -162,9 +147,18 @@ def sync_transactions(self, account_id):
         print(f"[sync_transactions] Account {account_id} not found, skipping.")
         return
 
+    # Get the Monobank token from the user's MonobankConnection
+    user = account.user
+    mono_conn = user.monobank_connection if user else None
+    if not mono_conn:
+        print(f"[sync_transactions] Account {account_id} user has no Monobank connection, skipping.")
+        return
+
+    token = mono_conn.token
+
     now = datetime.now(tz=UTC)
 
-    #  [small-fix]: let's sync from beggining of 2026 year in case of first sync
+    #  [small-fix]: let's sync from beginning of 2026 year in case of first sync
     start_time = account.last_sync_time or datetime(2026, 1, 1, tzinfo=UTC)
     if start_time.tzinfo is None:
         start_time = start_time.replace(tzinfo=UTC)
@@ -179,9 +173,7 @@ def sync_transactions(self, account_id):
         print(f"[sync_transactions] Account {account_id} is up-to-date.")
         return
 
-    token = account.user.monobank_token
-
-    # [small-fix]: reuse exisiting logic in monobank service
+    # [small-fix]: reuse existing logic in monobank service
     try:
         transactions = monobank.get_statements(
             token=token,
@@ -195,7 +187,7 @@ def sync_transactions(self, account_id):
             raise self.retry(exc=e, countdown=60)
         raise e
 
-    # [small-fix]: what if we have 1 milion transactions?
+    # [small-fix]: what if we have 1 million transactions?
     # it's better to use bulk merge
     if transactions:
         tx_dicts = [
@@ -242,95 +234,11 @@ def sync_transactions(self, account_id):
 
             db.session.execute(stmt)
 
-    # 5. Update account.last_sync_time and save changes
     account.last_sync_time = now
     db.session.commit()
     print(f"[sync_transactions] Successfully synced account {account_id}.")
 
 
-# ───────────────────────────────────────────────────────────────────────────────
-#  [webhook]: Implement store_monobank_transaction(account_id, tx_data) task
-# ───────────────────────────────────────────────────────────────────────────────
-# Implement this fucntion in separate file
-# Purpose: Process a single transaction received via webhook (called from webhook endpoint)
-#
-# WHY ASYNC PROCESSING:
-# Webhooks must return 200 OK within ~5 seconds, or Monobank retries them.
-# We can't do DB operations or complex logic in the webhook endpoint (too slow).
-# Instead:
-# 1. Webhook endpoint validates signature and returns 200 OK immediately
-# 2. Queue transaction processing in Celery task
-# 3. Task runs asynchronously, processes transaction slowly if needed
-#
-# WEBHOOK RETRY BEHAVIOR:
-# Monobank will retry webhook if we don't respond with 200 OK.
-# This means we MUST handle duplicates (same tx_id received multiple times).
-# Solutions:
-# - Check if transaction_id already exists before inserting
-# - Use database-level unique constraint on transaction_id (prevents DB corruption)
-# - Both: query first (fast), then rely on constraint as safety net
-#
-# MONOBANK DELIVERY GUARANTEES:
-# - "At least once" delivery: transaction may arrive multiple times
-# - NOT in order: transactions 1, 3, 2 may arrive out of order
-# - NOT guaranteed timing: transaction may arrive with 1-60s delay
-# So we must:
-# 1. Handle duplicates (idempotent)
-# 2. Not assume ordering
-# 3. Be prepared for old transactions arriving late
-#
-# ACCOUNT BALANCE UPDATE:
-# Webhook transaction includes account balance AFTER the transaction.
-# We should update account.balance even if transaction already exists:
-# - First webhook: tx = -100, balance = 900. We create tx, set balance = 900.
-# - Second webhook (retry): same tx. We skip creating tx, but still update balance = 900.
-# This keeps balance fresh, even if we're deduplicating transactions.
-#
-# TRANSACTION_ID UNIQUENESS:
-# Monobank's transaction_id is unique per account per bank-processing.
-# Multiple webhooks for same tx should have same transaction_id.
-# So: SELECT * FROM transactions WHERE account_id=X AND transaction_id=Y
-#
-# RACE CONDITIONS:
-# Multiple webhooks can arrive simultaneously (parallel processing by Celery).
-# - Worker 1: checks tx doesn't exist, starts insert
-# - Worker 2: checks tx doesn't exist, starts insert
-# - Both insert same transaction → DB error? No, if constraint unique(account_id, transaction_id).
-# Solution: Use UNIQUE constraint + handle IntegrityError gracefully
-#
-# Steps to implement:
-#   1. Get account by account_id
-#   2. If account not found: log error and return (transaction orphaned, can't process)
-#   3. Extract tx_id from tx_data: tx_id = tx_data.get("id")
-#   4. Check if transaction already exists:
-#       - existing = db.session.query(Transaction).filter_by(
-#           account_id=account.id,
-#           transaction_id=tx_id
-#         ).first()
-#   5. If transaction exists: skip creating, but UPDATE balance and return (idempotency)
-#   6. If transaction doesn't exist: create new Transaction object
-#       - account_id: account.id
-#       - transaction_id: tx_data["id"]
-#       - transaction_time: datetime.fromtimestamp(tx_data["time"], tz=timezone.utc)
-#       - description: tx_data.get("description")
-#       - amount: tx_data["amount"]
-#       - currency_code: tx_data["currencyCode"]
-#       - balance: tx_data["balance"]
-#       - mcc: tx_data.get("mcc")
-#       - hold: tx_data.get("hold", False)
-#   7. Update account.balance = tx_data["balance"] (always keep fresh)
-#   8. Update account.last_sync_time = datetime.now(tz=timezone.utc) (transaction just arrived)
-#   9. Try to commit:
-#       - If success: log "[process_webhook_transaction] Processed tx {tx_id} for account {account_id}"
-#       - If IntegrityError (duplicate): log warning, rollback, treat as idempotent (already processed)
-#   10. Handle errors:
-#       - Log all errors with context (account_id, tx_id, error message)
-#       - Don't re-raise (task already processed, even if error during save)
-#
-# PERFORMANCE NOTES:
-# - One webhook = one transaction = one task
-# - Task should be fast (<1s) unless DB is slow
-# - If processing falls behind: check Celery worker is running and not overloaded
 # ───────────────────────────────────────────────────────────────────────────────
 logger = logging.getLogger(__name__)
 
@@ -338,24 +246,21 @@ logger = logging.getLogger(__name__)
 @shared_task
 def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
     """
-    Обробляє одну транзакцію, отриману через Monobank webhook.
-    Виконується асинхронно через Celery.
+    Process a single transaction received via Monobank webhook.
+    Runs asynchronously through Celery.
     """
     tx_id = tx_data.get("id")
 
     try:
-        # 1. Шукаємо акаунт у БД за строковим ідентифікатором Монобанку (account_id)
         account = db.session.query(Account).filter_by(account_id=monobank_account_id).first()
 
-        # 2. Якщо акаунт не знайдено — логуємо та завершуємо
         if not account:
             logger.error(f"[process_webhook_transaction] Account {monobank_account_id} not found for tx {tx_id}")
             return
 
-        # 3. Перевіряємо, чи транзакція вже існує (ідемпотентність)
+        # Check if transaction already exists (idempotency)
         existing_tx = db.session.query(Transaction).filter_by(account_id=account.id, transaction_id=tx_id).first()
 
-        # 4. Якщо існує — оновлюємо тільки баланс
         if existing_tx:
             logger.info(f"[process_webhook_transaction] Tx {tx_id} already exists. Updating balance only.")
             account.balance = tx_data.get("balance", account.balance)
@@ -363,7 +268,6 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
             db.session.commit()
             return
 
-        # 5. Створюємо новий об'єкт транзакції
         new_tx = Transaction(
             account_id=account.id,
             transaction_id=tx_id,
@@ -387,11 +291,9 @@ def process_webhook_transaction(monobank_account_id: str, tx_data: dict):
         )
         db.session.add(new_tx)
 
-        # 6. Оновлюємо баланс акаунту та час останньої синхронізації
         account.balance = tx_data["balance"]
         account.last_sync_time = datetime.now(tz=UTC)
 
-        # 7. Зберігаємо зміни
         db.session.commit()
         logger.info(f"[process_webhook_transaction] Processed tx {tx_id} for account {monobank_account_id}")
 
