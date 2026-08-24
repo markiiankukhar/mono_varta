@@ -76,13 +76,9 @@ def make_celery(app):
     celery.conf.include = ["src.tasks.sync"]
 
     celery.conf.beat_schedule = {
-        "sync-transactions-every-6h": {
-            "task": "sync.sync_all_accounts",
-            "schedule": crontab(hour="*/6", minute=0),
-        },
-        "sync-accounts-every-2h": {
+        "sync-monobank-users-every-24h": {
             "task": "sync.sync_all_users",
-            "schedule": crontab(hour="*/2", minute=30),
+            "schedule": crontab.from_string("0 0 * * *"),
         },
     }
 

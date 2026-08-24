@@ -75,6 +75,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - SECRET_KEY=dev-secret-key-change-in-production
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
     volumes:
       # Mount source code into the container for live reload.
       # Why? So you can edit code on your machine and see changes immediately
@@ -100,6 +101,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - SECRET_KEY=dev-secret-key-change-in-production
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
     volumes:
       - .:/app
     depends_on:
@@ -124,6 +126,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - SECRET_KEY=dev-secret-key-change-in-production
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
     volumes:
       - .:/app
     depends_on:

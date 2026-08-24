@@ -4,9 +4,8 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
-
+from celery import shared_task, chain
 import requests
-from celery import shared_task
 from sqlalchemy.exc import IntegrityError
 
 from src import celery
@@ -22,20 +21,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 monobank = MonobankService(base_url="https://api.monobank.ua")
 
-@shared_task(name="sync.sync_all_users")
-def sync_all_users():
-    """Диспетчер: бере тільки ID користувачів для мінімізації RAM."""
-    user_ids = db.session.query(User.id).all()
-    for (user_id,) in user_ids:
-        sync_user_accounts.delay(user_id=user_id)
-
-
-@shared_task(name="sync.sync_all_accounts")
-def sync_all_accounts():
-    """Диспетчер: бере тільки ID акаунтів для мінімізації RAM."""
-    account_ids = db.session.query(Account.id).all()
-    for (account_id,) in account_ids:
-        sync_transactions.delay(account_id=account_id)
 
 @shared_task(name="sync.health_check")
 def health_check():
@@ -44,8 +29,16 @@ def health_check():
     return "ok"
 
 
+@shared_task(name="sync.sync_all_users")
+def sync_all_users():
+    """Диспетчер: бере тільки ID користувачів для мінімізації RAM."""
+    user_ids = db.session.query(User.id).all()
+    for (user_id,) in user_ids:
+        sync_user.delay(user_id=user_id)
+
+
 @shared_task(bind=True, name="sync.sync_user_accounts", autoretry_for=(requests.exceptions.HTTPError, MonobankAPIError))
-def sync_user_accounts(self, user_id):
+def sync_user(self, user_id):
     """
     Fetch and update accounts + jars for a user from Monobank API.
     Triggered from: POST /api/users (after user registration)
@@ -97,6 +90,7 @@ def sync_user_accounts(self, user_id):
     # db.session.merge(account)
     saved_accounts = []
 
+    sync_transactions_tasks = []
     # 4. Upsert accounts via merge
     for acc_data in data.get("accounts", []):
         existing = db.session.query(Account).filter_by(
@@ -117,6 +111,16 @@ def sync_user_accounts(self, user_id):
             masked_pan=acc_data.get("maskedPan", []),
         )
         saved_accounts.append(db.session.merge(account))
+
+
+    db.session.commit()
+    db.session.refresh(user)
+
+    sync_transactions_tasks = [
+        sync_transactions.si(account_id=account.id).set(countdown=60 if i > 0 else 0)
+        for i, account in enumerate(user.accounts)
+    ]
+    chain(*sync_transactions_tasks).apply_async()
 
     # 5. Upsert jars via merge
     for jar_data in data.get("jars", []):

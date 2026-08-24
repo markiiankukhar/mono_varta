@@ -73,6 +73,9 @@ class TestingConfig(Config):
     CELERY_TASK_ALWAYS_EAGER = True
     CELERY_TASK_EAGER_PROPAGATES = True
 
+    # Static Fernet key for deterministic test encryption (NOT for production use)
+    ENCRYPTION_KEY = "uswtKi2GWE8IdwdAU_cp4qLNCPvMlU3o714WrU075p8="
+
 
 config_map = {
     "development": DevelopmentConfig,

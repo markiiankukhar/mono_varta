@@ -21,6 +21,13 @@ class User(db.Model):
     accounts = db.relationship("Account", back_populates="user", lazy="selectin", cascade="all, delete-orphan")
     jars = db.relationship("Jar", back_populates="user", lazy="selectin", cascade="all, delete-orphan")
 
+    def __init__(self, **kwargs):
+        # Extract monobank_token before passing to SQLAlchemy's default init
+        monobank_token = kwargs.pop("monobank_token", None)
+        super().__init__(**kwargs)
+        if monobank_token is not None:
+            self.monobank_token = monobank_token
+
     def to_dict(self, include_relations: bool = False) -> dict:
         data = {
             "id": self.id,
