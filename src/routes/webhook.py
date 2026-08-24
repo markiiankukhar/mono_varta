@@ -46,8 +46,8 @@ def receive_transaction():
     - Spoofing (attacker creates fake transactions)
     - Man-in-the-middle attacks
 
-    TODO [webhook]: Implement this endpoint
-
+     [webhook]: Implement this endpoint
+    
     Steps:
     1. Get raw request body (as bytes) and X-Sign header
     2. Get account by account_id from request, then get user

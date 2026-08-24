@@ -11,6 +11,7 @@ dependencies = [
     "requests>=2.34.2",
     "celery[redis]==5.5.3",
     "psycopg2-binary==2.9.10",
+    "cryptography==41.0.0",
 ]
 
 [project.optional-dependencies]

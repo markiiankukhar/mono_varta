@@ -21,17 +21,25 @@ EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 @handle_errors
 def create_user():
     """Create a new user by validating their Monobank token."""
-    # TODO [small-fix]: if field is required - it's better to use ["<field_name>"] instead of .get("<field_name>")
+    # [small-fix]: if field is required - it's better to use ["<field_name>"] instead of .get("<field_name>")
     data = request.get_json()
     if not data:
         return error_response("Request body must be JSON", code="INVALID_BODY", status_code=HTTPStatus.BAD_REQUEST)
 
-    email = data.get("email")
-    token = data.get("mono_token")
+    try:
+        email = data["email"]
+        token = data["mono_token"]
+    except KeyError as e:
+        return error_response(
+            f"Missing required field: {e.args[0]}",
+            code="VALIDATION_ERROR",
+            status_code=HTTPStatus.BAD_REQUEST,
+        )
 
+        # Ця перевірка тепер потрібна тільки для випадків, коли передали порожній рядок (наприклад, "email": "")
     if not email or not token:
         return error_response(
-            "Both 'email' and 'mono_token' are required",
+            "Both 'email' and 'mono_token' must not be empty",
             code="VALIDATION_ERROR",
             status_code=HTTPStatus.BAD_REQUEST,
         )
@@ -106,7 +114,7 @@ def create_user():
     for account in user.accounts:
         sync_transactions.delay(account_id=account.id)
 
-    # TODO [webhook]: Setup webhook for user
+    # [webhook]: Setup webhook for user
     # After user creation, register webhook with Monobank so we receive real-time transaction updates.
     #
     # Steps:
@@ -114,7 +122,12 @@ def create_user():
     try:
         callback_url = get_callback_url(current_app)
         current_app.monobank.setup_webhook(user.monobank_token, callback_url)
+        user.monobank_webhook_verified = True
+        db.session.commit()
+        current_app.logger.info(f"Successfully registered webhook for user {user.id}")
     except Exception as e:
+        user.monobank_webhook_verified = False
+        db.session.commit()
         current_app.logger.error(f"Failed to setup webhook for user {user.id}: {str(e)}")
     # 2. Call monobank.setup_webhook(user.monobank_token, callback_url)
 
@@ -145,18 +158,17 @@ def get_user(requested_id: int):
 @handle_errors
 def update_user(requested_id: int):
     """Partially update user info (first_name, last_name, email)."""
-    # TODO [small-fix]: get_or_404 probably returns unexpected response
+    #  [small-fix]: get_or_404 probably returns unexpected response
     # better to use existing approach:
-    # user = User.query.filter_by(id=requested_id).first()
-    #
-    #     if not user:
-    #         return error_response(
-    #             message="User not found",
-    #             code="NOT_FOUND",
-    #             status_code=HTTPStatus.NOT_FOUND,
-    #         )
+    user = User.query.filter_by(id=requested_id).first()
 
-    user = User.query.get_or_404(requested_id, description="User not found")
+    if not user:
+        return error_response(
+            message="User not found",
+            code="NOT_FOUND",
+            status_code=HTTPStatus.NOT_FOUND,
+        )
+
     data = request.get_json() or {}
     if "first_name" in data:
         user.first_name = data["first_name"]
@@ -177,8 +189,8 @@ def update_user(requested_id: int):
 
     db.session.commit()
 
-    # TODO [small-fix]: you need to refresh user from database before returning to have up-to-date values
-    # db.session.refresh(user)
+    #  [small-fix]: you need to refresh user from database before returning to have up-to-date values
+    db.session.refresh(user)
     return success_response(
         data=user.to_dict(),
         message="User updated successfully",

@@ -76,21 +76,12 @@ def make_celery(app):
     celery.conf.include = ["src.tasks.sync"]
 
     celery.conf.beat_schedule = {
-        "sync-transactions-every-6h": {
-            "task": "sync.sync_transactions",
-            "schedule": crontab(hour="*/6", minute=0),
-            "args": [],
-        },
-        "sync-accounts-every-2h": {
-            "task": "sync.sync_user_accounts",
-            "schedule": crontab(hour="*/2", minute=30),
-            "args": [],
+        "sync-monobank-users-every-24h": {
+            "task": "sync.sync_all_users",
+            "schedule": crontab.from_string("0 0 * * *"),
         },
     }
-    celery.conf.update(
-        task_default_retry_delay=60,  # Wait 60s before retry (matches Monobank rate limit)
-        task_max_retries=3,  # Max 3 retries per task
-    )
+
 
     class ContextTask(celery.Task):
         """Wraps task execution in Flask's app context."""

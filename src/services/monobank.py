@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import requests
+import time
 
 
 class MonobankAPIError(Exception):
@@ -79,12 +80,14 @@ class MonobankService:
             ts_to = int(current_end.timestamp())
 
             url = f"{self.base_url}/personal/statement/{account_id}/{ts_from}/{ts_to}"
+            print(f"requesting {current_start} to {current_end}")
             batch = self._make_request(url, token)
 
             if batch:
                 all_transactions.extend(batch)
 
             current_start = current_end + timedelta(seconds=1)
+            time.sleep(60)
 
         return all_transactions
 
@@ -122,7 +125,7 @@ class MonobankService:
 
 
 # ───────────────────────────────────────────────────────────────────────────────
-# TODO [webhook]: Implement setup_webhook method
+#  [webhook]: Implement setup_webhook method
 # ───────────────────────────────────────────────────────────────────────────────
 #
 # Purpose: Register webhook callback URL with Monobank.
