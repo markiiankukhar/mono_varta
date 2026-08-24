@@ -23,11 +23,17 @@ WORKDIR /app
 
 # Install system dependencies needed for:
 # - psycopg2 (PostgreSQL driver): libpq-dev, gcc
+# - WeasyPrint (PDF rendering): libpango, libcairo, libgdk-pixbuf, libffi
 # After installing, clean up apt cache to keep the image small.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         gcc \
         libpq-dev \
+        libpango-1.0-0 \
+        libpangocairo-1.0-0 \
+        libgdk-pixbuf2.0-0 \
+        libcairo2 \
+        libffi-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first (before source code).

@@ -135,6 +135,26 @@ services:
       redis:
         condition: service_healthy
 
+  # ─── MinIO (Object Storage for Report PDFs) ────────────────────────────────
+  # S3-compatible storage. Reports are uploaded here and the URL is stored in PostgreSQL.
+  # Console: http://localhost:9001 (login: minioadmin / minioadmin)
+#  minio:
+#    image: minio/minio:latest
+#    command: server /data --console-address ":9001"
+#    ports:
+#      - "9000:9000"   # S3 API
+#      - "9001:9001"   # Web console
+#    environment:
+#      MINIO_ROOT_USER: minioadmin
+#      MINIO_ROOT_PASSWORD: minioadmin
+#    volumes:
+#      - minio_data:/data
+#    healthcheck:
+#      test: ["CMD", "mc", "ready", "local"]
+#      interval: 5s
+#      timeout: 5s
+#      retries: 5
+
   # ─── ngrok (Webhook Tunnel for Local Development) ──────────────────────────
   # ngrok creates a public HTTPS tunnel to localhost:5000.
   # This allows Monobank to send webhook callbacks to your local machine.
@@ -177,3 +197,4 @@ services:
 # Without this, your database would be empty every time you run `docker compose down`.
 volumes:
   postgres_data:
+  minio_data:

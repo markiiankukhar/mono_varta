@@ -73,12 +73,17 @@ def make_celery(app):
     )
 
     # Tell Celery where to find task functions.
-    celery.conf.include = ["src.tasks.sync"]
+    celery.conf.include = ["src.tasks.sync", "src.tasks.reports"]
 
     celery.conf.beat_schedule = {
         "sync-monobank-users-every-24h": {
             "task": "sync.sync_all_users",
             "schedule": crontab.from_string("0 0 * * *"),
+        },
+        "generate-monthly-reports": {
+            "task": "reports.generate_monthly_reports",
+            "schedule": crontab(day_of_month=1, hour=8, minute=0),
+            "args": [],
         },
     }
 
