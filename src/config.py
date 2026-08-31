@@ -16,11 +16,11 @@ class Config:
     JWT_REFRESH_TOKEN_EXPIRES = int(os.environ.get("JWT_REFRESH_TOKEN_EXPIRES", 60 * 60 * 24 * 30))  # 30 days
 
     # Redis (auth token storage/revocation, separate from Celery broker)
-    REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/1")
+    REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/1")
 
     # Celery
-    CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
-    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://localhost:6379/2")
+    CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
+    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://redis:6379/2")
 
     # Monobank API
     MONOBANK_BASE_URL = os.environ.get("MONOBANK_BASE_URL", "https://api.monobank.ua")

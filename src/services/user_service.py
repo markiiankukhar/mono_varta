@@ -11,9 +11,10 @@ Usage:
 """
 
 from src.models.user import User
+from src.database import db
+from flask import g
 
-
-# TODO [user-service]: implement user service methods and use them in routes
+# [user-service]: implement user service methods and use them in routes
 class UserService:
     """Handles user-related business logic and DB access."""
 
@@ -26,7 +27,7 @@ class UserService:
             - Returns None (not 404) — let the caller decide how to handle missing user
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        return db.session.get(User, int(user_id))
 
     @staticmethod
     def get_by_email(email: str) -> User | None:
@@ -36,7 +37,7 @@ class UserService:
             - User.query.filter_by(email=email).first()
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        return User.query.filter_by(email=email).first()
 
     @staticmethod
     def get_current_user() -> User:
@@ -48,7 +49,11 @@ class UserService:
         Raises AttributeError if called without @jwt_required — that's a bug.
         """
         # return g.current_user
-        raise NotImplementedError
+        if not hasattr(g, "current_user") or g.current_user is None:
+            raise AttributeError(
+                "g.current_user is not set. Did you forget to decorate the route with @jwt_required?"
+            )
+        return g.current_user
 
     @staticmethod
     def create(email: str, password: str) -> User:
@@ -68,7 +73,15 @@ class UserService:
             - monobank_token is None until bank token is linked
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        user = User(
+            email=email,
+        )
+        user.set_password(password)
+
+        db.session.add(user)
+        db.session.commit()
+        return user
+
 
     @staticmethod
     def email_exists(email: str) -> bool:
@@ -78,4 +91,4 @@ class UserService:
             - User.query.filter_by(email=email).first() is not None
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        return User.query.filter_by(email=email).first() is not None

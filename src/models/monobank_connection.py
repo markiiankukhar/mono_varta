@@ -7,6 +7,8 @@ and webhook state. Accounts and Jars remain linked to User directly.
 from datetime import UTC, datetime
 
 from src.database import db
+from src.utils.encryption import encrypt_token, decrypt_token
+from sqlalchemy.ext.hybrid import hybrid_property
 
 
 class MonobankConnection(db.Model):
@@ -16,7 +18,7 @@ class MonobankConnection(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
 
     # Monobank personal API token
-    # TODO [monobank-security]: Token is stored as plain text — encrypt at rest.
+    #  [monobank-security]: Token is stored as plain text — encrypt at rest.
     #
     # Why: If your database is compromised (SQL injection, leaked backup, stolen disk),
     # the attacker gets all Monobank API tokens and can access users' bank data.
@@ -100,7 +102,24 @@ class MonobankConnection(db.Model):
     #       db.session.commit()
     #
     # Note: Column size is already 500 to accommodate encrypted text (longer than original).
-    token = db.Column(db.String(500), nullable=False)
+    _token = db.Column("token", db.String(500), nullable=False)
+
+    def __init__(self, **kwargs):
+        # Якщо передали 'token', присвоюємо його через setter (щоб спрацював encrypt_token)
+        token = kwargs.pop("token", None)
+        super().__init__(**kwargs)
+        if token is not None:
+            self.token = token
+
+    @hybrid_property
+    def token(self) -> str:
+        """Decrypt token on read."""
+        return decrypt_token(self._token)
+
+    @token.setter
+    def token(self, value: str):
+        """Encrypt token on write."""
+        self._token = encrypt_token(value)
 
     # Monobank clientId (returned from /personal/client-info)
     client_id = db.Column(db.String(100), nullable=True)

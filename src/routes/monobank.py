@@ -6,14 +6,19 @@ Endpoints:
     # GET /api/monobank/status          — check connection status (future)
 """
 
-from flask import Blueprint
+from http import HTTPStatus
+from flask import Blueprint, g, request, current_app
 
+from src import db
 from src.middlewares import jwt_required
-from src.utils.responses import handle_errors
+from src.models import Account, Jar
+from src.models.monobank_connection import MonobankConnection
+from src.services.monobank_service import MonobankAPIError
+from src.tasks.sync import sync_transactions
+from src.utils.responses import handle_errors, error_response, success_response
+from src.utils.webhook import get_callback_url
 
 monobank_bp = Blueprint("monobank", __name__, url_prefix="/api/monobank")
-
-
 @monobank_bp.route("/connect", methods=["POST"])
 @jwt_required
 @handle_errors
@@ -81,4 +86,123 @@ def connect():
         from src.utils.webhook import get_callback_url
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    # 1. Get authenticated user from g (set by @jwt_required)
+    user = g.current_user
+
+    # 2. Parse JSON body
+    data = request.get_json()
+    if data is None:
+        return error_response(
+            "Invalid JSON body",
+            code="INVALID_BODY",
+            status_code=HTTPStatus.BAD_REQUEST,
+        )
+
+    # 3. Validate token present
+    token = data.get("token")
+    if not token:
+        return error_response(
+            "Monobank personal token is required",
+            code="VALIDATION_ERROR",
+            status_code=HTTPStatus.BAD_REQUEST,
+        )
+
+    # 4. Check if already connected
+    if user.monobank_connection is not None:
+        return error_response(
+            "Monobank account is already connected",
+            code="CONFLICT",
+            status_code=HTTPStatus.CONFLICT,
+        )
+
+    # 5. Call Monobank API to validate token
+    try:
+        client_data = current_app.monobank.get_client_info(token)
+    except MonobankAPIError as e:
+        if e.status_code == HTTPStatus.FORBIDDEN:  # 403
+            return error_response(
+                "Invalid Monobank personal token",
+                code="INVALID_TOKEN",
+                status_code=HTTPStatus.BAD_REQUEST,
+            )
+        return error_response(
+            "External Monobank API error",
+            code="EXTERNAL_SERVICE_ERROR",
+            status_code=HTTPStatus.BAD_GATEWAY,
+        )
+
+    # 6. Extract client_id
+    client_id = client_data.get("clientId")
+
+    # 7. Fill user name if not set
+    full_name = client_data.get("name", "")
+    if full_name and not user.first_name and not user.last_name:
+        name_parts = full_name.split(" ", 1)
+        user.first_name = name_parts[0]
+        if len(name_parts) > 1:
+            user.last_name = name_parts[1]
+
+    # 8. Create MonobankConnection
+    mono_conn = MonobankConnection(
+        user_id=user.id,
+        token=token,
+        client_id=client_id,
+    )
+    db.session.add(mono_conn)
+
+    # 9. Iterate accounts -> create Account objects
+    accounts = []
+    for acc_info in client_data.get("accounts", []):
+        account = Account(
+            account_id=acc_info.get("id"),
+            user_id=user.id,
+            currency_code=acc_info.get("currencyCode"),
+            balance=acc_info.get("balance"),
+            credit_limit=acc_info.get("creditLimit"),
+            type=acc_info.get("type"),
+            iban=acc_info.get("iban"),
+        )
+        db.session.add(account)
+        accounts.append(account)
+
+    # 10. Iterate jars -> create Jar objects
+    jars = []
+    for jar_info in client_data.get("jars", []):
+        jar = Jar(
+            jar_id=jar_info.get("id"),
+            user_id=user.id,
+            title=jar_info.get("title"),
+            description=jar_info.get("description"),
+            currency_code=jar_info.get("currencyCode"),
+            balance=jar_info.get("balance"),
+            goal=jar_info.get("goal"),
+        )
+        db.session.add(jar)
+        jars.append(jar)
+
+    # 11. Commit connection, accounts, and jars to DB
+    db.session.commit()
+
+    # 12. Trigger background transaction sync
+    for account in accounts:
+        sync_transactions.delay(account.id)
+
+    # 13. Setup webhook (non-fatal if fails)
+    try:
+        callback_url = get_callback_url(current_app)
+        current_app.monobank.setup_webhook(token, callback_url)
+        mono_conn.webhook_verified = True
+        db.session.commit()
+    except Exception as e:
+        current_app.logger.warning(f"Failed to setup Monobank webhook: {e}")
+
+    # 14. Return success response
+    return success_response(
+        data={
+            "monobank_connection_id": mono_conn.id,
+            "accounts_synced": len(accounts),
+            "jars_synced": len(jars),
+        },
+        message="Monobank connected successfully. Transactions are being synced in the background.",
+        status_code=HTTPStatus.CREATED,
+    )

@@ -22,9 +22,11 @@ Config keys needed (add to src/config.py):
 """
 
 
-# TODO [AUTH]: Uncomment after installing pyjwt:
-# import jwt
-
+# [AUTH]: Uncomment after installing pyjwt:
+import jwt
+from datetime import datetime, timezone, timedelta
+import uuid
+from flask import current_app
 
 class AuthService:
     """Handles JWT creation, validation, and refresh token lifecycle.
@@ -84,8 +86,44 @@ class AuthService:
             6. Return {"access_token": access_token, "refresh_token": refresh_token}
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        # 1. Отримуємо налаштування з конфігурації Flask
+        secret = current_app.config["JWT_SECRET_KEY"]
+        algorithm = current_app.config.get("JWT_ALGORITHM", "HS256")
+        access_expires = current_app.config["JWT_ACCESS_TOKEN_EXPIRES"]
+        refresh_expires = current_app.config["JWT_REFRESH_TOKEN_EXPIRES"]
 
+        now = datetime.now(tz=timezone.utc)
+
+        # 2. Формуємо payload для access_token
+        access_payload = {
+            "sub": str(user_id),
+            "type": "access",
+            "iat": now,
+            "exp": now + timedelta(seconds=access_expires),
+        }
+
+        # 3. Формуємо payload для refresh_token із унікальним jti
+        jti = str(uuid.uuid4())
+        refresh_payload = {
+            "sub": str(user_id),
+            "type": "refresh",
+            "jti": jti,
+            "iat": now,
+            "exp": now + timedelta(seconds=refresh_expires),
+        }
+
+        # 4. Кодуємо обидва токени
+        access_token = jwt.encode(access_payload, secret, algorithm=algorithm)
+        refresh_token = jwt.encode(refresh_payload, secret, algorithm=algorithm)
+
+        # 5. Зберігаємо jti в Redis із тайм-аутом (TTL)
+        self.redis.setex(f"refresh:{jti}", refresh_expires, str(user_id))
+
+        # 6. Повертаємо пару токенів
+        return {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+        }
     def decode_token(self, token: str) -> dict:
         """Decode and validate a JWT token. Returns the payload dict.
 
@@ -107,7 +145,12 @@ class AuthService:
             "iat", "exp", and optionally "jti" (for refresh tokens)
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        secret = current_app.config["JWT_SECRET_KEY"]
+        algorithm = current_app.config.get("JWT_ALGORITHM", "HS256")
+
+        # Розшифровуємо токен (помилки PyJWT прострочення/невалідності прокидаються далі)
+        payload = jwt.decode(token, secret, algorithms=[algorithm])
+        return payload
 
     def is_refresh_token_valid(self, jti: str) -> bool:
         """Check if refresh token jti exists in Redis (not revoked, not expired).
@@ -121,7 +164,7 @@ class AuthService:
             - If token is valid → key exists → returns 1
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        return self.redis.exists(f"refresh:{jti}") == 1
 
     def revoke_refresh_token(self, jti: str) -> None:
         """Delete refresh token jti from Redis (used on logout and token rotation).
@@ -136,4 +179,4 @@ class AuthService:
               rejects it because the jti is no longer in Redis
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        self.redis.delete(f"refresh:{jti}")

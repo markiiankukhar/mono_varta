@@ -20,6 +20,13 @@ Decorator order matters:
 """
 
 from functools import wraps
+from http import HTTPStatus
+from flask import current_app, g, request
+import jwt
+
+from src.services.auth_service import AuthService
+from src.services.user_service import UserService
+from src.utils.responses import error_response
 
 
 def jwt_required(f):
@@ -53,7 +60,60 @@ def jwt_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         # YOUR CODE HERE
-        raise NotImplementedError
+        # 1. Get the Authorization header from request.headers
+        auth_header = request.headers.get("Authorization")
+
+        # 2. Check it starts with "Bearer " — if not, return 401
+        if not auth_header or not auth_header.startswith("Bearer "):
+            return error_response(
+                "Missing or invalid Authorization header",
+                code="MISSING_TOKEN",
+                status_code=HTTPStatus.UNAUTHORIZED,
+            )
+
+        # 3. Extract the token
+        token = auth_header.split(" ")[1]
+
+        # 4. Create an AuthService instance
+        auth_service = AuthService(current_app.redis)
+
+        # 5. Decode token and handle jwt errors
+        try:
+            payload = auth_service.decode_token(token)
+            current_app.logger.info(f"Decoded payload: {payload}")
+        except Exception as e:
+            current_app.logger.error(f"JWT Decode Error: {e}")
+            return error_response(
+                "Invalid or expired access token",
+                code="INVALID_TOKEN",
+                status_code=HTTPStatus.UNAUTHORIZED,
+            )
+
+        # 6. Verify payload["type"] == "access"
+        if not payload or payload.get("type") != "access":
+            return error_response(
+                "Invalid token type",
+                code="INVALID_TOKEN",
+                status_code=HTTPStatus.UNAUTHORIZED,
+            )
+
+        # 7. Load user from DB
+        user_id = payload.get("sub")
+        user = UserService.get_by_id(user_id)
+
+        # 8. If user not found → 401
+        if not user:
+            return error_response(
+                "User not found",
+                code="INVALID_TOKEN",
+                status_code=HTTPStatus.UNAUTHORIZED,
+            )
+
+        # 9. Store user in g.current_user
+        g.current_user = user
+
+        # 10. Call the original route function
+        return f(*args, **kwargs)
 
     return decorated
 
@@ -76,10 +136,20 @@ def owner_required(f):
 
     @wraps(f)
     def decorated(*args, **kwargs):
-        # requested_id = kwargs.get("requested_id")
-        # if g.current_user.id != requested_id:
-        #     return error_response("Access denied", code="FORBIDDEN", status_code=HTTPStatus.FORBIDDEN)
-        # return f(*args, **kwargs)
-        raise NotImplementedError
+        # 1. Get requested_id from kwargs
+        requested_id = kwargs.get("requested_id")
+
+        # 2. Compare g.current_user.id != requested_id
+        if not g.current_user or g.current_user.id != requested_id:
+            # 3. If mismatch → return 403
+            return error_response(
+                "Access denied",
+                code="FORBIDDEN",
+                status_code=HTTPStatus.FORBIDDEN,
+            )
+
+        # 4. Otherwise → call the original function
+        return f(*args, **kwargs)
+
 
     return decorated

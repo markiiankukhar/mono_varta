@@ -12,6 +12,9 @@ dependencies = [
     "celery[redis]==5.5.3",
     "psycopg2-binary==2.9.10",
     "cryptography==41.0.0",
+    "flask-bcrypt>=1.0.1",
+    "redis>=5.2.1",
+    "pyjwt>=2.13.0",
 ]
 
 [project.optional-dependencies]

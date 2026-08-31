@@ -9,8 +9,10 @@ from src.config import Config
 from src.database import db
 from src.services.monobank_service import MonobankService
 
-migrate = Migrate()
+from flask_bcrypt import Bcrypt
 
+migrate = Migrate()
+bcrypt = Bcrypt()
 # Celery instance — initialized in create_app(), but declared here
 # so other modules can import it: `from src import celery`
 celery = None
@@ -24,6 +26,7 @@ def create_app(config_class=Config):
     # Initialize extensions
     db.init_app(app)
     migrate.init_app(app, db)
+    bcrypt.init_app(app)
 
     # Initialize Celery
     global celery
@@ -37,15 +40,15 @@ def create_app(config_class=Config):
     )
 
     # ─── Initialize Redis (for JWT refresh token storage) ────────────────────
-    # TODO [AUTH]: Uncomment after installing redis: uv add redis
+    # [AUTH]: Uncomment after installing redis: uv add redis
     # Pattern is the same as MonobankService — store on app for access via current_app.redis
     #
-    # import redis
-    # app.redis = redis.Redis.from_url(
-    #     app.config["REDIS_URL"],
-    #     decode_responses=True,  # Return str instead of bytes
-    # )
-    #
+    import redis
+    app.redis = redis.Redis.from_url(
+        app.config["REDIS_URL"],
+        decode_responses=True,  # Return str instead of bytes
+    )
+
     # For tests: use fakeredis (uv add --extra test fakeredis)
     # In conftest.py, override app.redis with fakeredis.FakeRedis()
 
