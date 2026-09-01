@@ -60,6 +60,11 @@ def create_app(config_class=Config):
 
     register_routes(app)
 
+    # Register CLI commands
+    from src.cli.seed_mcc import seed_mcc_command
+
+    app.cli.add_command(seed_mcc_command)
+
     # Register global error handlers
     _register_error_handlers(app)
 

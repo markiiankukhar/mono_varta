@@ -40,6 +40,21 @@ class Config:
     # Full callback URL is: WEBHOOK_HOST + WEBHOOK_ENDPOINT
     # Example: http://localhost:5000/api/webhooks/transactions
 
+    # MinIO (S3-compatible storage for report PDFs)
+    MINIO_ENDPOINT = os.environ.get("MINIO_ENDPOINT", "minio:9000")
+    MINIO_ACCESS_KEY = os.environ.get("MINIO_ACCESS_KEY", "minioadmin")
+    MINIO_SECRET_KEY = os.environ.get("MINIO_SECRET_KEY", "minioadmin")
+    MINIO_SECURE = os.environ.get("MINIO_SECURE", "false").lower() == "true"
+    MINIO_BUCKET = os.environ.get("MINIO_BUCKET", "reports")
+
+    # Email (SMTP for report delivery)
+    MAIL_SERVER = os.environ.get("MAIL_SERVER", "smtp.gmail.com")
+    MAIL_PORT = int(os.environ.get("MAIL_PORT", "587"))
+    MAIL_USE_TLS = os.environ.get("MAIL_USE_TLS", "true").lower() == "true"
+    MAIL_USERNAME = os.environ.get("MAIL_USERNAME", "")
+    MAIL_PASSWORD = os.environ.get("MAIL_PASSWORD", "")
+    MAIL_DEFAULT_SENDER = os.environ.get("MAIL_DEFAULT_SENDER", "noreply@mono-varta.local")
+
 
     ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY")
 

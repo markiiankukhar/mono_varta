@@ -37,6 +37,9 @@ celeryd.pid
 # Database
 *.db
 
+# Generated reports
+reports/
+
 # uv
 .python-version
 

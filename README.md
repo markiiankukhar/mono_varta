@@ -96,6 +96,36 @@ uv run flask --app src:create_app db upgrade
 uv run flask --app src:create_app db downgrade
 ```
 
+## Seeding MCC Data
+
+The monthly report groups transactions by category using the `mcc_codes` table
+(MCC → Ukrainian description + report category). Populate it with the `seed-mcc`
+command, which reads `data/mcc-loc.json` (the Sominemo MCC dataset, ~981 codes)
+and upserts every code. The command is **idempotent** — safe to re-run — and
+prints a category distribution when it finishes.
+
+Run it after applying migrations (the `mcc_codes` table must exist):
+
+```bash
+# Inside Docker:
+docker compose exec web flask --app src:create_app seed-mcc
+
+# Local (with uv):
+uv run flask --app src:create_app seed-mcc
+```
+
+Expected output ends with a confirmation and a distribution table:
+
+```
+📦 Loaded 981 MCC codes from dataset.
+✅ Upserted 981 MCC codes into mcc_codes table.
+
+📊 Category distribution:
+   Інше                       886
+   Розваги                     22
+   ...
+```
+
 ## Adding Dependencies
 
 ```bash
