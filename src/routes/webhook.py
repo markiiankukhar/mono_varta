@@ -27,7 +27,9 @@ def receive_transaction():
         "data": {
             "account": "xJ7...",            # Account ID (same as in personal/statement)
             "statementItem": {
-                "id": "ZuHWzqkKGVo=",       # Unique transaction ID
+                "id    # [AUTH]: Register auth blueprint after implementing the routes.
+    # from src.routes.auth import auth_bp
+    # blueprints.append(auth_bp)": "ZuHWzqkKGVo=",       # Unique transaction ID
                 "time": 1554848214,          # Unix timestamp
                 "description": "Кафе Мрія",
                 "mcc": 5812,
@@ -89,20 +91,25 @@ def receive_transaction():
         )
 
     user = User.query.get(account.user_id)
-    if not user or not getattr(user, "monobank_token", None):
+    # Перевіряємо наявність зв'язаної моделі monobank_connection та самого токена
+    if not user or not user.monobank_connection or not user.monobank_connection.token:
         return error_response(
             message="User monobank token missing",
+            code="UNAUTHORIZED",
             status_code=HTTPStatus.UNAUTHORIZED,
         )
 
-    # 3 & 4. Verify webhook signature; if invalid, return 403 Forbidden
-    if not x_sign or not current_app.monobank.verify_signature(raw_body, x_sign, user.monobank_token):
+    # Отримуємо токен через hybrid_property
+    mono_token = user.monobank_connection.token
+
+    # 3 & 4. Перевіряємо підпис X-Sign з використанням розшифрованого токена
+    if not x_sign or not current_app.monobank.verify_signature(raw_body, x_sign, mono_token):
         current_app.logger.warning(f"Security warning: Invalid webhook signature for user {user.id}")
         return error_response(
             message="Invalid webhook signature",
+            code="FORBIDDEN",
             status_code=HTTPStatus.FORBIDDEN,
         )
-
     # 5 & 6. Queue asynchronous processing (pass account_id and statementItem)
     process_webhook_transaction.delay(account_id, statement_item)
 

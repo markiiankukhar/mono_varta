@@ -96,3 +96,5 @@ wcwidth==0.8.2
 werkzeug==3.1.8
     # via flask
 cryptography==41.0.0
+flask-bcrypt==1.0.1
+pyjwt==2.13.0
