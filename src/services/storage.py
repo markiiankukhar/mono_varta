@@ -5,7 +5,7 @@ Uploads report PDFs to MinIO and returns the accessible URL.
 
 import logging
 from io import BytesIO
-
+from minio import Minio
 from flask import current_app
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,12 @@ class StorageService:
         #     secret_key=current_app.config["MINIO_SECRET_KEY"],
         #     secure=current_app.config["MINIO_SECURE"],
         # )
-        pass
+        return Minio(
+            current_app.config["MINIO_ENDPOINT"],
+            access_key=current_app.config["MINIO_ACCESS_KEY"],
+            secret_key=current_app.config["MINIO_SECRET_KEY"],
+            secure=current_app.config["MINIO_SECURE"],
+        )
 
     def _ensure_bucket(self, client, bucket: str) -> None:
         """Create the bucket if it doesn't exist.
@@ -52,8 +57,11 @@ class StorageService:
         1. Call client.bucket_exists(bucket).
         2. If False → client.make_bucket(bucket).
         """
-        # TODO: implement
-        pass
+        # : implement
+        """Create the bucket if it doesn't exist."""
+        if not client.bucket_exists(bucket):
+            client.make_bucket(bucket)
+            logger.info("Створено новий бакет MinIO: %s", bucket)
 
     def upload_pdf(self, user_id: int, year: int, month: int, pdf_bytes: bytes) -> str:
         """Upload a monthly report PDF to MinIO.
@@ -81,4 +89,31 @@ class StorageService:
         7. Log success.
         """
         # TODO: implement
-        pass
+        # 1. Отримуємо клієнт MinIO
+        client = self._get_client()
+
+        # 2. Визначаємо назву бакета та ендпоінт з конфігу
+        bucket = current_app.config.get("MINIO_BUCKET", "reports")
+        endpoint = current_app.config.get("MINIO_ENDPOINT", "minio:9000")
+
+        # 3. Перевіряємо та створюємо бакет за потреби
+        self._ensure_bucket(client, bucket)
+
+        # 4. Формуємо назву об'єкта (наприклад, "1/2026-07.pdf")
+        object_name = f"{user_id}/{year}-{month:02d}.pdf"
+
+        # 5. Завантажуємо файл у MinIO
+        client.put_object(
+            bucket,
+            object_name,
+            BytesIO(pdf_bytes),
+            len(pdf_bytes),
+            content_type="application/pdf",
+        )
+
+        # 6. Будуємо URL-адресу
+        url = f"http://{endpoint}/{bucket}/{object_name}"
+
+        # 7. Логуємо успіх та повертаємо URL
+        logger.info("Uploaded report PDF to %s", url)
+        return url

@@ -272,10 +272,10 @@ TEMPLATE = """<!DOCTYPE html>
                     <div class="hint">{{ tx_count }} транзакцій, середній чек ₴{{ avg_ticket|money }}</div>
                 </div>
                 <div class="stat">
-                    <div class="cap">Дні без витрат</div>
-                    <div class="val">{{ quiet_days_count }}</div>
-                    <div class="hint">найдовша серія — {{ quiet_streak }} {{ quiet_streak|days }}</div>
-                </div>
+    <div class="cap">Дні без витрат</div>
+    <div class="val">{{ quiet_days }}</div>
+    <div class="hint">найдовша серія — {{ max_quiet_streak }} {{ max_quiet_streak|days }}</div>
+</div>
                 <div class="stat">
                     <div class="cap">Вихідні / будні</div>
                     <div class="val">×{{ weekend_ratio }}</div>
