@@ -244,4 +244,5 @@ MAIL_DEFAULT_SENDER=noreply@mono-varta.local
 New service: `minio` (ports 9000 API + 9001 console).
 New volume: `minio_data`.
 
+from celery import shared_task
 Workers depend on `minio` being healthy before starting report tasks (handled by retry logic in the task, not docker depends_on).

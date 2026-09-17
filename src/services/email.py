@@ -66,4 +66,52 @@ class EmailService:
         6. Log success.
         """
         # TODO: implement
-        pass
+        """Send a monthly report PDF via email."""
+        # 1. Читаємо налаштування з Flask app.config (з дефолтними значеннями)
+        config = current_app.config
+        smtp_server = config.get("MAIL_SERVER", "smtp.gmail.com")
+        smtp_port = int(config.get("MAIL_PORT", 587))
+        use_tls = config.get("MAIL_USE_TLS", True)
+        username = config.get("MAIL_USERNAME")
+        password = config.get("MAIL_PASSWORD")
+        sender = config.get("MAIL_DEFAULT_SENDER", username)
+
+        # 2. Формуємо лист (EmailMessage)
+        msg = EmailMessage()
+        msg["Subject"] = f"Mono Varta — Місячний звіт за {month_name}"
+        msg["From"] = sender
+        msg["To"] = to_email
+
+        body = (
+            f"Вітаємо, {user_name}!\n\n"
+            f"Ваш фінансовий звіт сервісу Mono Varta за {month_name} готовий.\n"
+            f"Детальний аналіз витрат та аналітика знаходяться у прикріпленому PDF-файлі.\n\n"
+            f"З повагою,\n"
+            f"Команда Mono Varta"
+        )
+        msg.set_content(body)
+
+        # Додаємо PDF-файл як вкладення
+        msg.add_attachment(
+            pdf_bytes,
+            maintype="application",
+            subtype="pdf",
+            filename=filename,
+        )
+
+        # 3. Підключаємося до SMTP та відправляємо лист
+        try:
+            with smtplib.SMTP(smtp_server, smtp_port) as server:
+                if use_tls:
+                    server.starttls()
+
+                if username and password:
+                    server.login(username, password)
+
+                server.send_message(msg)
+
+            logger.info("Успішно відправлено звіт для %s на %s", user_name, to_email)
+
+        except smtplib.SMTPException as e:
+            logger.error("Помилка при відправці пошти на %s: %s", to_email, str(e))
+            raise

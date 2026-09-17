@@ -42,9 +42,19 @@ history).
 """
 
 from datetime import datetime
-
+import calendar
+from datetime import date
+from calendar import monthrange
+from src.models.user import User
+from src.models.account import Account
+from src.models.jar import Jar
+from src.models.monthly_report import MonthlyReport
 from src.models.transaction import Transaction
-
+from datetime import UTC, datetime
+from sqlalchemy import func
+from src.database import db
+from src.models.mcc import Mcc
+from src.services.report.report_theme import CATEGORY_COLORS
 
 class ReportDataService:
     """Aggregates transaction data for a single user + month into a dict for PDF rendering.
@@ -119,8 +129,80 @@ class ReportDataService:
             Edge case: with no transactions in the month, assert ``build`` returns
             ``None``.
         """
-        # TODO: implement
-        pass
+        #implement
+
+        """Main entry point: compute all report data for a user's month."""
+        start, end = self._get_period(year, month)
+
+        account_ids = self._get_account_ids(user_id)
+        if not account_ids:
+            return None
+
+        transactions = self._get_transactions(account_ids, start, end)
+        if not transactions:
+            return None
+
+        income_txs = [tx for tx in transactions if tx[0].amount > 0]
+        expense_txs = [tx for tx in transactions if tx[0].amount < 0]
+
+        total_income = sum(tx[0].amount for tx in income_txs)
+        total_expenses = sum(abs(tx[0].amount) for tx in expense_txs)
+        savings = total_income - total_expenses
+
+        categories = self._build_categories(expense_txs)
+        daily_data = self._build_daily_series(expense_txs, year, month)
+        top_transactions = self._build_top_transactions(expense_txs, limit=20)
+        jars = self._build_jars(user_id)
+        comparison = self._build_comparison_baseline(user_id, year, month)
+        history_data = self._build_history(user_id, limit=6)
+
+        days_in_month = monthrange(year, month)[1]
+
+        savings_rate = round((savings / total_income * 100), 1) if total_income > 0 else 0.0
+        avg_daily = round(total_expenses / days_in_month) if days_in_month > 0 else 0
+        quiet_days = sum(1 for d in daily_data["daily"] if d["amount"] == 0)
+
+        ukrainian_months = {
+            1: "Січень", 2: "Лютий", 3: "Березень", 4: "Квітень",
+            5: "Травень", 6: "Червень", 7: "Липень", 8: "Серпень",
+            9: "Вересень", 10: "Жовтень", 11: "Листопад", 12: "Грудень"
+        }
+        month_name = f"{ukrainian_months.get(month, '')} {year}"
+
+        user = User.query.get(user_id)
+        user_name = user.full_name if user and hasattr(user, "full_name") else f"Користувач #{user_id}"
+        prev_expenses = comparison.get("avg_total", 0)
+
+        cumulative_data = self._build_cumulative(
+            daily=daily_data["daily"],
+            prev_expenses=prev_expenses,
+            days_in_month=days_in_month
+        )
+
+        return {
+            "user_name": user_name,
+            "year": year,
+            "month": month,
+            "month_name": month_name,
+            "total_expenses": total_expenses,
+            "total_income": total_income,
+            "savings": savings,
+            "savings_rate": savings_rate,
+            "avg_daily": avg_daily,
+            "quiet_days": quiet_days,
+            "categories": categories,
+            "daily": daily_data["daily"],
+            "moving_avg": daily_data["moving_avg"],
+            "day_amounts": daily_data["day_amounts"],
+            "cum_curr": cumulative_data["cum_current"],
+            "cum_prev": cumulative_data["cum_prev"],
+            "top_transactions": top_transactions,
+            "jars": jars,
+            "comparison": comparison,
+            "history": history_data.get("history", []),
+            "savings_history": history_data.get("savings_history", []),
+            "history_len": history_data.get("history_len", 0),  # Додано важливий ключ
+        }
 
     def _get_period(self, year: int, month: int) -> tuple[datetime, datetime]:
         """Return (start, end) datetimes for the given month.
@@ -142,8 +224,22 @@ class ReportDataService:
             is half-open ``[start, end)`` so it must exclude the first instant of
             the next month.
         """
-        # TODO: implement
-        pass
+        # implement
+        # 1. Створюємо дату початку: 1-ше число поточного року та місяця о 00:00:00 UTC
+        start = datetime(year, month, 1, tzinfo=UTC)
+
+        # 2. Розраховуємо наступний рік і місяць для кінцевої дати
+        if month == 12:
+            next_year = year + 1
+            next_month = 1
+        else:
+            next_year = year
+            next_month = month + 1
+
+        # 3. Створюємо дату кінця: 1-ше число наступного місяця о 00:00:00 UTC
+        end = datetime(next_year, next_month, 1, tzinfo=UTC)
+
+        return start, end
 
     def _get_account_ids(self, user_id: int) -> list[int]:
         """Return list of account PKs for this user.
@@ -161,8 +257,9 @@ class ReportDataService:
             and assert the returned list has length 2 and contains those IDs.
             Edge case: a user with no accounts → ``[]``.
         """
-        # TODO: implement
-        pass
+        # T implement
+        accounts = Account.query.with_entities(Account.id).filter_by(user_id=user_id).all()
+        return [a[0] for a in accounts]
 
     def _get_transactions(
         self, account_ids: list[int], start: datetime, end: datetime
@@ -204,8 +301,28 @@ class ReportDataService:
               - the NULL-mcc row resolves to ("Інше", "Невідомо"),
               - a transaction dated August 2026 is excluded (half-open range).
         """
-        # TODO: implement
-        pass
+        #  implement
+        if not account_ids:
+            return []
+
+        # 1. Формуємо вирази для категорії та опису з дефолтними значеннями
+        category_expr = func.coalesce(Mcc.category, "Інше").label("category")
+        description_expr = func.coalesce(Mcc.description, "Невідомо").label("description")
+
+        # 2. Будуємо SQL-запит з LEFT OUTER JOIN
+        query = (
+            db.session.query(Transaction, category_expr, description_expr)
+            .outerjoin(Mcc, Transaction.mcc == Mcc.code)
+            .filter(
+                Transaction.account_id.in_(account_ids),
+                Transaction.transaction_time >= start,
+                Transaction.transaction_time < end,
+            )
+            .order_by(Transaction.transaction_time.asc())
+        )
+
+        # 3. Повертаємо список кортежів: [(Transaction, "Категорія", "Опис"), ...]
+        return query.all()
 
     def _build_categories(self, expenses: list[tuple[Transaction, str, str]]) -> list[dict]:
         """Group expense transactions by their joined MCC category.
@@ -246,8 +363,52 @@ class ReportDataService:
             are assigned by position. Edge case: a tuple with category "Інше"
             (from a NULL mcc) still aggregates correctly.
         """
-        # TODO: implement
-        pass
+        # implement
+        # 1. Агрегуємо суму та кількість за кожною категорією
+        totals: dict[str, dict] = {}
+        total_expenses = 0
+
+        for tx, category, _ in expenses:
+            amount = abs(tx.amount)
+            total_expenses += amount
+
+            if category not in totals:
+                totals[category] = {"amount": 0, "count": 0}
+
+            totals[category]["amount"] += amount
+            totals[category]["count"] += 1
+
+        # 2. Сортуємо категорії за сумою витрат (від найбільшої)
+        sorted_categories = sorted(
+            totals.items(), key=lambda item: item[1]["amount"], reverse=True
+        )
+
+        # 3. Формуємо підсумковий список із розрахованими share, avg та кольором
+        result = []
+        for index, (cat_name, data) in enumerate(sorted_categories):
+            cat_amount = data["amount"]
+            cat_count = data["count"]
+
+            share = (
+                round((cat_amount / total_expenses) * 100, 1)
+                if total_expenses > 0
+                else 0.0
+            )
+            avg = cat_amount // cat_count if cat_count > 0 else 0
+            color = CATEGORY_COLORS[index % len(CATEGORY_COLORS)]
+
+            result.append(
+                {
+                    "name": cat_name,
+                    "amount": cat_amount,
+                    "count": cat_count,
+                    "share": share,
+                    "avg": avg,
+                    "color": color,
+                }
+            )
+
+        return result
 
     def _build_daily_series(
         self, expenses: list[tuple[Transaction, str, str]], year: int, month: int
@@ -291,8 +452,45 @@ class ReportDataService:
               - the Sunday entry has ``is_weekend is True``,
               - ``moving_avg`` has the same length as ``daily``.
         """
-        # TODO: implement
-        pass
+        # : implement
+        # 1. Визначаємо кількість днів у місяці (наприклад, 31 для липня)
+        _, num_days = calendar.monthrange(year, month)
+
+        daily_sums = {day: 0 for day in range(1, num_days + 1)}
+
+        for tx, _, _ in expenses:
+            day = tx.transaction_time.day
+            if day in daily_sums:
+                daily_sums[day] += abs(tx.amount)
+
+        daily_list = []
+        for day in range(1, num_days + 1):
+            dt = date(year, month, day)
+            is_weekend = dt.weekday() >= 5
+
+            daily_list.append(
+                {
+                    "day": day,
+                    "amount": daily_sums[day],
+                    "is_weekend": is_weekend,
+                }
+            )
+
+        moving_avg = []
+        for i in range(num_days):
+            window_start = max(0, i - 6)
+            window = [daily_list[j]["amount"] for j in range(window_start, i + 1)]
+            avg = round(sum(window) / len(window))
+            moving_avg.append(avg)
+
+        # ПОПРАВКА: day_amounts має містити всі дні місяця без фільтрації `if amount > 0`
+        day_amounts = dict(daily_sums)
+
+        return {
+            "daily": daily_list,
+            "moving_avg": moving_avg,
+            "day_amounts": day_amounts,
+        }
 
     def _build_top_transactions(
         self, expenses: list[tuple[Transaction, str, str]], limit: int = 20
@@ -330,9 +528,34 @@ class ReportDataService:
             tuple's joined value (including "Інше" for a NULL-mcc transaction).
             Verify the date is formatted "DD.MM".
         """
-        # TODO: implement
-        pass
+        # : implement
+        sorted_expenses = sorted(
+            expenses, key=lambda item: abs(item[0].amount), reverse=True
+        )
+        top_expenses = sorted_expenses[:limit]
 
+        result = []
+        for tx, category, mcc_description in top_expenses:
+            # Спочатку шукаємо merchant_name / description у Transaction,
+            # якщо немає — fallback на mcc_description з JOIN
+            merchant = (
+                    getattr(tx, "merchant_name", None)
+                    or getattr(tx, "description", None)
+                    or mcc_description
+                    or "Невідомо"
+            )
+            formatted_date = tx.transaction_time.strftime("%d.%m")
+
+            result.append(
+                {
+                    "merchant": merchant,
+                    "category": category,
+                    "date": formatted_date,
+                    "amount": abs(tx.amount),
+                }
+            )
+
+        return result
     def _build_jars(self, user_id: int) -> list[dict]:
         """Fetch jars for the user.
 
@@ -361,8 +584,27 @@ class ReportDataService:
             ``balance`` and ``goal`` matching the factory values. Edge case: a
             user with no jars → ``[]``.
         """
-        # TODO: implement
-        pass
+        # : implement
+        # 1. Шукаємо всі "банки" користувача
+        jars = Jar.query.filter_by(user_id=user_id).all()
+        if not jars:
+            return []
+
+        result = []
+        for jar in jars:
+            # Зчитуємо title (або name як fallback, залежно від атрибута в модельці Jar)
+            title = getattr(jar, "title", None) or getattr(jar, "name", "Накопичення")
+
+            result.append(
+                {
+                    "title": title,
+                    "balance": getattr(jar, "balance", 0),
+                    "goal": getattr(jar, "goal", None),
+                    "delta": 0,  # За дефолтом 0, як вказано в docstring
+                }
+            )
+
+        return result
 
     def _build_comparison_baseline(self, user_id: int, year: int, month: int) -> dict:
         """Compute per-category averages from all prior MonthlyReport rows.
@@ -401,9 +643,46 @@ class ReportDataService:
             ``avg_total`` is their sum. Edge case: no prior reports → returns an
             empty dict (drives the "first report skips comparison page" behavior).
         """
-        # TODO: implement
-        pass
+        #
+        """Compute per-category averages from all prior MonthlyReport rows."""
+        # Виправлено розстановку дужок для бітових операторів SQLAlchemy
+        prior_reports = (
+            MonthlyReport.query.filter(
+                MonthlyReport.user_id == user_id,
+                (MonthlyReport.year < year)
+                | ((MonthlyReport.year == year) & (MonthlyReport.month < month)),
+            )
+            .order_by(MonthlyReport.year.desc(), MonthlyReport.month.desc())
+            .all()
+        )
 
+        if not prior_reports:
+            return {}
+
+        num_reports = len(prior_reports)
+        category_totals: dict[str, int] = {}
+
+        for report in prior_reports:
+            aggregations = report.aggregations or {}
+            categories = aggregations.get("categories", [])
+
+            for cat in categories:
+                name = cat.get("name")
+                amount = cat.get("amount", 0)
+                if name:
+                    category_totals[name] = category_totals.get(name, 0) + amount
+
+        avg_by_category = {
+            cat_name: round(total_amount / num_reports)
+            for cat_name, total_amount in category_totals.items()
+        }
+
+        avg_total = sum(avg_by_category.values())
+
+        return {
+            "avg_by_category": avg_by_category,
+            "avg_total": avg_total,
+        }
     def _build_cumulative(
         self, daily: list[dict], prev_expenses: int, days_in_month: int
     ) -> dict:
@@ -432,8 +711,32 @@ class ReportDataService:
             have length ``days_in_month``, ``cum_current`` is monotonic
             non-decreasing, and ``cum_prev[-1] == prev_expenses``.
         """
-        # TODO: implement
-        pass
+        # : implement
+        if days_in_month <= 0:
+            return {"cum_current": [], "cum_prev": []}
+
+            # 1. Накопичувальна сума для поточного місяця (гарантуємо довжину days_in_month)
+        cum_current = []
+        running_total = 0
+        for i in range(days_in_month):
+            if i < len(daily):
+                running_total += daily[i].get("amount", 0)
+            cum_current.append(running_total)
+
+        # 2. Рівномірне розбиття витрат минулого місяця (cum_prev)
+        cum_prev = []
+        if prev_expenses > 0:
+            for day in range(1, days_in_month + 1):
+                # Формула round(prev_expenses * day / days_in_month)
+                # гарантує монотонність та exact cum_prev[-1] == prev_expenses
+                cum_prev.append(round(prev_expenses * day / days_in_month))
+        else:
+            cum_prev = [0] * days_in_month
+
+        return {
+            "cum_current": cum_current,
+            "cum_prev": cum_prev,
+        }
 
     def _build_history(self, user_id: int, limit: int = 6) -> dict:
         """Load expense/savings history from prior MonthlyReport rows.
@@ -475,5 +778,46 @@ class ReportDataService:
             month label is abbreviated (e.g. "Лют"), and ``history_len`` matches
             the number of rows. Edge case: no prior reports → empty lists.
         """
-        # TODO: implement
-        pass
+
+        """Load expense/savings history from prior MonthlyReport rows."""
+        month_labels = {
+            1: "Січ", 2: "Лют", 3: "Бер", 4: "Кві",
+            5: "Тра", 6: "Чер", 7: "Лип", 8: "Сер",
+            9: "Вер", 10: "Жов", 11: "Лис", 12: "Гру",
+        }
+
+        reports = (
+            MonthlyReport.query.filter(MonthlyReport.user_id == user_id)
+            .order_by(MonthlyReport.year.desc(), MonthlyReport.month.desc())
+            .limit(limit)
+            .all()
+        )
+
+        if not reports:
+            return {
+                "history": [],
+                "savings_history": [],
+                "history_len": 0,
+            }
+
+        # Розвертаємо список для хронологічного порядку (від давнішого до новішого)
+        ordered_reports = list(reversed(reports))
+
+        history = []
+        savings_history = []
+
+        for report in ordered_reports:
+            label = month_labels.get(report.month, str(report.month))
+            aggregations = report.aggregations or {}
+
+            total_expenses = aggregations.get("total_expenses", 0)
+            savings = aggregations.get("savings", 0)
+
+            history.append({"label": label, "amount": total_expenses})
+            savings_history.append({"label": label, "amount": savings})
+
+        return {
+            "history": history,
+            "savings_history": savings_history,
+            "history_len": len(history),
+        }
