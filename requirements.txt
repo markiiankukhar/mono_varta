@@ -45,6 +45,8 @@ click-plugins==1.1.1.2
     # via celery
 click-repl==0.3.0
     # via celery
+cloudpickle==3.1.2
+    # via joblib
 contourpy==1.3.3
     # via matplotlib
 cryptography==41.0.0
@@ -79,6 +81,8 @@ itsdangerous==2.2.0
     # via flask
 jinja2==3.1.6
     # via flask
+joblib==1.6.0
+    # via scikit-learn
 kiwisolver==1.5.1
     # via matplotlib
 kombu==5.5.4
@@ -99,6 +103,8 @@ numpy==2.5.2
     # via
     #   contourpy
     #   matplotlib
+    #   scikit-learn
+    #   scipy
 packaging==26.3
     # via
     #   kombu
@@ -135,12 +141,18 @@ redis==5.2.1
     #   mono-varta
 requests==2.34.2
     # via mono-varta
+scikit-learn==1.8.0
+    # via mono-varta
+scipy==1.18.1
+    # via scikit-learn
 six==1.17.0
     # via python-dateutil
 sqlalchemy==2.0.52
     # via
     #   alembic
     #   flask-sqlalchemy
+threadpoolctl==3.7.0
+    # via scikit-learn
 tinycss2==1.5.1
     # via
     #   cssselect2
