@@ -136,7 +136,7 @@ docker compose up -d
 # Trigger manually
 docker compose exec celery_worker python -c "
 from src.tasks.reports import generate_single_report
-generate_single_report.delay(user_id=1, year=2026, month=7)
+generate_single_report.delay(user_id=7, year=2026, month=7)
 "
 
 # Check results

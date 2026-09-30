@@ -326,6 +326,47 @@ def chart_sparkline(values, labels, size=(4.4, 2.0)):
     return fig_to_base64(fig)
 
 
+def chart_next_month_forecast(months, actual_amounts, forecast_amount, size=(8.6, 1.45)):
+    """Render 12 observed monthly totals and one clearly marked forecast.
+
+    Amounts are kopiykas, matching the report data contract.  Production code
+    only needs to supply the same ``months``, ``actual_amounts`` and
+    ``forecast_amount`` values from the forecasting service.
+    """
+    setup_matplotlib()
+    fig, ax = plt.subplots(figsize=size)
+
+    labels = list(months) + ["Прогноз"]
+    values = [amount / 100 for amount in actual_amounts] + [forecast_amount / 100]
+    observed_count = len(actual_amounts)
+    colors = [TEAL_700] * observed_count + [CLAY]
+
+    _hairline_y(ax, values)
+    bars = ax.bar(range(len(values)), values, color=colors, width=0.64, zorder=2)
+    # The hatch remains distinguishable in greyscale printouts as well as by colour.
+    bars[-1].set_hatch("//")
+    bars[-1].set_edgecolor(INK)
+    bars[-1].set_linewidth(0.45)
+
+    forecast_x = len(values) - 1
+    ax.annotate(
+        "прогноз",
+        xy=(forecast_x, values[-1]),
+        xytext=(forecast_x, values[-1] + max(values) * 0.12),
+        ha="center",
+        fontsize=6.0,
+        color=CLAY,
+        fontweight="bold",
+        arrowprops={"arrowstyle": "-", "color": CLAY, "linewidth": 0.8},
+    )
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=6.2)
+    ax.set_ylim(0, max(values) * 1.28 if values else 1)
+    ax.yaxis.set_visible(False)
+    ax.tick_params(axis="x", length=0, pad=3)
+    return fig_to_base64(fig)
+
+
 # ─── Base CSS ────────────────────────────────────────────────────────────────
 def base_css(footer_label: str) -> str:
     """Shared stylesheet. `footer_label` appears in the bottom-left margin box."""
@@ -609,4 +650,15 @@ def base_css(footer_label: str) -> str:
     .list .row:last-child {{ border-bottom: none; }}
     .list .row .k {{ flex: 1 1 auto; color: {INK_SOFT}; padding-right: 8px; }}
     .list .row .v {{ flex: 0 0 auto; font-weight: 700; }}
+
+    /* ─── Sheet Analytics (compact layout to fit ML blocks on page 6) ─── */
+    .sheet-analytics .sheet-head {{ margin-bottom: 5px; padding-bottom: 3px; }}
+    .sheet-analytics .block {{ margin-bottom: 3px; }}
+    .sheet-analytics .band {{ margin-bottom: 2px; padding: 2px 5px; font-size: 6.6pt; letter-spacing: 0.15em; }}
+    .sheet-analytics .panel {{ padding: 4px 7px 4px 7px; margin-bottom: 3px; }}
+    .sheet-analytics .divider {{ margin: 2px 0 2px 0; }}
+    .sheet-analytics .legend {{ margin-top: 1px; font-size: 6.0pt; }}
+    .sheet-analytics .list .row {{ padding: 1px 0; font-size: 7.0pt; }}
+    .sheet-analytics table thead th {{ font-size: 5.8pt; padding: 1.5px 4px; }}
+    .sheet-analytics table tbody td {{ font-size: 6.4pt; padding: 1.5px 4px; line-height: 1.2; }}
     """
