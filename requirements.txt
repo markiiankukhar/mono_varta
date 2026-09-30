@@ -73,10 +73,14 @@ fonttools==4.64.0
     # via
     #   matplotlib
     #   weasyprint
+formulaic==1.2.2
+    # via statsmodels
 greenlet==3.5.5 ; platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64'
     # via sqlalchemy
 idna==3.19
     # via requests
+interface-meta==2.0.1
+    # via formulaic
 itsdangerous==2.2.0
     # via flask
 jinja2==3.1.6
@@ -99,16 +103,31 @@ matplotlib==3.10.3
     # via mono-varta
 minio==7.2.20
     # via mono-varta
+narwhals==2.26.0
+    # via formulaic
 numpy==2.5.2
     # via
     #   contourpy
+    #   formulaic
     #   matplotlib
+    #   pandas
+    #   patsy
     #   scikit-learn
     #   scipy
+    #   statsmodels
 packaging==26.3
     # via
     #   kombu
     #   matplotlib
+    #   patsy
+    #   statsmodels
+pandas==3.0.6
+    # via
+    #   formulaic
+    #   mono-varta
+    #   statsmodels
+patsy==1.0.3
+    # via statsmodels
 pillow==12.3.0
     # via
     #   matplotlib
@@ -133,6 +152,7 @@ python-dateutil==2.9.0.post0
     # via
     #   celery
     #   matplotlib
+    #   pandas
 python-dotenv==1.1.0
     # via mono-varta
 redis==5.2.1
@@ -145,17 +165,16 @@ scikit-learn==1.8.0
     # via mono-varta
 scipy==1.18.1
     # via
+    #   formulaic
     #   scikit-learn
     #   statsmodels
 six==1.17.0
-    # via
-    #   patsy
-    #   python-dateutil
+    # via python-dateutil
 sqlalchemy==2.0.52
     # via
     #   alembic
     #   flask-sqlalchemy
-statsmodels==0.14.4
+statsmodels==0.15.0
     # via mono-varta
 threadpoolctl==3.7.0
     # via scikit-learn
@@ -168,10 +187,13 @@ tinyhtml5==2.1.0
 typing-extensions==4.16.0
     # via
     #   alembic
+    #   formulaic
     #   minio
     #   sqlalchemy
 tzdata==2026.3
-    # via kombu
+    # via
+    #   kombu
+    #   pandas
 urllib3==2.7.0
     # via
     #   minio
@@ -192,5 +214,7 @@ webencodings==0.6.1
     #   tinyhtml5
 werkzeug==3.1.8
     # via flask
+wrapt==2.5.0
+    # via formulaic
 zopfli==0.4.3
     # via fonttools

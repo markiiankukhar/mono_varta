@@ -54,9 +54,14 @@ from src.models.mcc import Mcc
 from src.models.monthly_report import MonthlyReport
 from src.models.transaction import Transaction
 from src.models.user import User
+
+
 from src.services.forecast_service import forecast_next_month
 from src.services.report.report_theme import CATEGORY_COLORS
 
+# Додані ML-сервіси:
+from src.services.anomaly_service import detect_anomalies
+from src.services.subscription_service import detect_subscriptions
 MONTH_LABELS = {
     1: "Січ", 2: "Лют", 3: "Бер", 4: "Кві",
     5: "Тра", 6: "Чер", 7: "Лип", 8: "Сер",
@@ -138,6 +143,12 @@ class ReportDataService:
             days_in_month=days_in_month
         )
 
+        # ЗАПУСК ML МОДЕЛЕЙ ДЛЯ ПРОДАКШЕНУ
+        anomalies_data = detect_anomalies(expense_txs)
+        subscriptions_data = detect_subscriptions(expense_txs)
+
+        subscriptions_total = sum(s["amount"] for s in subscriptions_data)
+
         return {
             "user_name": user_name,
             "year": year,
@@ -162,8 +173,11 @@ class ReportDataService:
             "savings_history": history_data.get("savings_history", []),
             "history_len": history_data.get("history_len", 0),
             **forecast_data,
+            # Інтеграція нових реальних даних з ML-моделей:
+            "anomalies": anomalies_data,
+            "subscriptions": subscriptions_data,
+            "subscriptions_total": subscriptions_total,
         }
-
     def _get_period(self, year: int, month: int) -> tuple[datetime, datetime]:
         """Return (start, end) datetimes for the given month."""
         start = datetime(year, month, 1, tzinfo=UTC)

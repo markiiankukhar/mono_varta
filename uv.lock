@@ -1225,6 +1225,7 @@ dependencies = [
     { name = "flask-sqlalchemy" },
     { name = "matplotlib" },
     { name = "minio" },
+    { name = "pandas" },
     { name = "psycopg2-binary" },
     { name = "pyjwt" },
     { name = "python-dotenv" },
@@ -1257,6 +1258,7 @@ requires-dist = [
     { name = "flask-sqlalchemy", specifier = "==3.1.1" },
     { name = "matplotlib", specifier = "==3.10.3" },
     { name = "minio", specifier = ">=7.2.0" },
+    { name = "pandas", specifier = ">=2.2.3" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.2.0" },
     { name = "psycopg2-binary", specifier = "==2.9.10" },
     { name = "pyjwt", specifier = ">=2.13.0" },
@@ -1267,7 +1269,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.6.2" },
     { name = "scikit-learn", specifier = ">=1.7,<1.9" },
-    { name = "statsmodels", specifier = ">=0.14.0" },
+    { name = "statsmodels", specifier = ">=0.15.0" },
     { name = "weasyprint", specifier = "==63.1" },
 ]
 provides-extras = ["dev", "test"]
