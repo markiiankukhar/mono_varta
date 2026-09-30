@@ -144,13 +144,19 @@ requests==2.34.2
 scikit-learn==1.8.0
     # via mono-varta
 scipy==1.18.1
-    # via scikit-learn
+    # via
+    #   scikit-learn
+    #   statsmodels
 six==1.17.0
-    # via python-dateutil
+    # via
+    #   patsy
+    #   python-dateutil
 sqlalchemy==2.0.52
     # via
     #   alembic
     #   flask-sqlalchemy
+statsmodels==0.14.4
+    # via mono-varta
 threadpoolctl==3.7.0
     # via scikit-learn
 tinycss2==1.5.1

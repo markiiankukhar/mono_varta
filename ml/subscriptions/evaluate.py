@@ -56,27 +56,37 @@ def evaluate_predictions(predictions: list[RecurringPrediction], actual: list[Ch
     }
 
 
-def run_backtests(charges: list[Charge]) -> list[dict[str, object]]:
+def run_backtests(
+    charges: list[Charge],
+    target_months: list[date] | None = None,
+) -> list[dict[str, object]]:
     months = sorted({month_start(charge.occurred_on) for charge in charges})
-    if len(months) < 8:
-        raise ValueError("Need at least eight transaction months for the three rolling backtests.")
+    if target_months is None:
+        default_eval = [date(2026, 5, 1), date(2026, 6, 1), date(2026, 7, 1)]
+        if all(m in months for m in default_eval):
+            target_months = default_eval
+        elif len(months) >= 8:
+            target_months = months[5:8]
+        else:
+            raise ValueError("Need at least eight transaction months for the three rolling backtests.")
+
     rows: list[dict[str, object]] = []
-    for index in range(5, 8):  # chronological months 6, 7, 8
-        target = months[index]
+    for test_idx, target in enumerate(target_months, start=1):
         history = [charge for charge in charges if charge.occurred_on < target]
         actual = [charge for charge in charges if month_start(charge.occurred_on) == target]
         for algorithm, detector in ALGORITHMS:
             prediction = detector(history)
             result = evaluate_predictions(prediction, actual)
-            rows.append({"test": index - 4, "month": target.isoformat(), "algorithm": algorithm, **result})
+            rows.append({"test": test_idx, "month": target.isoformat(), "algorithm": algorithm, **result})
     return rows
 
 
 def markdown_report(rows: list[dict[str, object]]) -> str:
     summary: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    test_count = max(len({row["month"] for row in rows}), 1)
     for row in rows:
         for key in ("precision", "recall", "amount_mae", "date_mae_days"):
-            summary[str(row["algorithm"])][key] += float(row[key]) / 3
+            summary[str(row["algorithm"])][key] += float(row[key]) / test_count
     winner = max(summary, key=lambda name: (summary[name]["precision"] + summary[name]["recall"], -summary[name]["date_mae_days"]))
     lines = [
         "# Recurring-payment detection backtest", "",
@@ -97,8 +107,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest recurring-payment detection.")
     parser.add_argument("csv_path", type=Path)
     parser.add_argument("--report", type=Path, default=Path("ml/subscriptions/SUBSCRIPTION_REPORT.md"))
+    parser.add_argument("--account-ids", type=str, default=None, help="Comma-separated account IDs to filter")
+    parser.add_argument("--months", type=str, default=None, help="Comma-separated YYYY-MM target months")
+    parser.add_argument("--start-date", type=str, default="2024-01-01", help="Start date (YYYY-MM-DD)")
     args = parser.parse_args()
-    report = markdown_report(run_backtests(load_charges(args.csv_path)))
+
+    account_ids = [int(x.strip()) for x in args.account_ids.split(",")] if args.account_ids else None
+    start_date = date.fromisoformat(args.start_date) if args.start_date else None
+    target_months = [date.fromisoformat(f"{x.strip()}-01") for x in args.months.split(",")] if args.months else None
+
+    charges = load_charges(args.csv_path, account_ids=account_ids, start_date=start_date)
+    report = markdown_report(run_backtests(charges, target_months=target_months))
     args.report.write_text(report, encoding="utf-8")
     print(report)
 

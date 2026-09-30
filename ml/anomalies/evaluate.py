@@ -55,14 +55,23 @@ def evaluate_flags(flags: list[Anomaly], references: set[tuple[str, str, date, f
     }
 
 
-def run_backtests(charges: list[Charge]) -> tuple[list[dict[str, object]], list[Anomaly]]:
+def run_backtests(
+    charges: list[Charge],
+    target_months: list[date] | None = None,
+) -> tuple[list[dict[str, object]], list[Anomaly]]:
     months = sorted({month_start(item.occurred_on) for item in charges})
-    if len(months) < 8:
-        raise ValueError("Need at least eight transaction months for rolling backtests.")
+    if target_months is None:
+        default_eval = [date(2026, 5, 1), date(2026, 6, 1), date(2026, 7, 1)]
+        if all(m in months for m in default_eval):
+            target_months = default_eval
+        elif len(months) >= 8:
+            target_months = months[5:8]
+        else:
+            raise ValueError("Need at least eight transaction months for rolling backtests.")
+
     rows: list[dict[str, object]] = []
     findings: list[Anomaly] = []
-    for index in range(5, 8):
-        target = months[index]
+    for test_idx, target in enumerate(target_months, start=1):
         history = [item for item in charges if item.occurred_on < target]
         current = [item for item in charges if month_start(item.occurred_on) == target]
         references = reference_anomalies(history, current)
@@ -70,20 +79,29 @@ def run_backtests(charges: list[Charge]) -> tuple[list[dict[str, object]], list[
             flags = detector(history, current)
             metrics = evaluate_flags(flags, references)
             metrics["yield"] = len(flags) * 1_000 / max(len(current), 1)
-            rows.append({"test": index - 4, "month": target.isoformat(), "algorithm": algorithm, **metrics})
+            rows.append({"test": test_idx, "month": target.isoformat(), "algorithm": algorithm, **metrics})
             findings.extend(flags)
     return rows, findings
 
 
-def sensitivity(charges: list[Charge]) -> list[tuple[str, float, int]]:
-    """Flag-count sensitivity on the same three chronological holdouts."""
-    months = sorted({month_start(item.occurred_on) for item in charges})[:8]
+def sensitivity(
+    charges: list[Charge],
+    target_months: list[date] | None = None,
+) -> list[tuple[str, float, int]]:
+    """Flag-count sensitivity on the evaluated chronological holdouts."""
+    months = sorted({month_start(item.occurred_on) for item in charges})
+    if target_months is None:
+        default_eval = [date(2026, 5, 1), date(2026, 6, 1), date(2026, 7, 1)]
+        if all(m in months for m in default_eval):
+            target_months = default_eval
+        else:
+            target_months = months[5:8] if len(months) >= 8 else months
+
     values: list[tuple[str, float, int]] = []
     for label, detector, thresholds in [("7A ratio", ratio_threshold, [1.25, 1.5, 2.0]), ("7B robust z", robust_zscore, [1.5, 2.0, 3.0]), ("7C IQR", iqr_outliers, [1.0, 1.5, 2.0])]:
         for threshold in thresholds:
             count = 0
-            for index in range(5, 8):
-                target = months[index]
+            for target in target_months:
                 history = [item for item in charges if item.occurred_on < target]
                 current = [item for item in charges if month_start(item.occurred_on) == target]
                 count += len(detector(history, current, threshold))
@@ -93,9 +111,10 @@ def sensitivity(charges: list[Charge]) -> list[tuple[str, float, int]]:
 
 def markdown_report(rows: list[dict[str, object]], findings: list[Anomaly], changes: list[tuple[str, float, int]]) -> str:
     aggregate: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    test_count = max(len({row["month"] for row in rows}), 1)
     for row in rows:
         for key in ("yield", "precision", "recall"):
-            aggregate[str(row["algorithm"])][key] += float(row[key]) / 3
+            aggregate[str(row["algorithm"])][key] += float(row[key]) / test_count
     lines = ["# Spending anomaly backtest", "", "Precision and recall use historical-distribution reference labels (P95 category spikes plus IQR transaction outliers), because the export does not contain adjudicated anomaly labels. Yield is flags per 1,000 holdout transactions.", "", "| Test | Holdout | Algorithm | Flags | Reference flags | Matches | Yield | Precision | Recall |", "|---:|---|---|---:|---:|---:|---:|---:|---:|"]
     for row in rows:
         lines.append(f"| {row['test']} | {row['month'][:7]} | {row['algorithm']} | {row['flags']:.0f} | {row['reference']:.0f} | {row['matches']:.0f} | {row['yield']:.1f} | {row['precision']:.1%} | {row['recall']:.1%} |")
@@ -119,10 +138,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest transaction anomaly detectors.")
     parser.add_argument("csv_path", type=Path)
     parser.add_argument("--report", type=Path, default=Path("ml/anomalies/ANOMALY_REPORT.md"))
+    parser.add_argument("--account-ids", type=str, default=None, help="Comma-separated account IDs to filter")
+    parser.add_argument("--months", type=str, default=None, help="Comma-separated YYYY-MM target months")
+    parser.add_argument("--start-date", type=str, default="2024-01-01", help="Start date (YYYY-MM-DD)")
     args = parser.parse_args()
-    charges = load_charges(args.csv_path)
-    rows, findings = run_backtests(charges)
-    report = markdown_report(rows, findings, sensitivity(charges))
+
+    account_ids = [int(x.strip()) for x in args.account_ids.split(",")] if args.account_ids else None
+    start_date = date.fromisoformat(args.start_date) if args.start_date else None
+    target_months = [date.fromisoformat(f"{x.strip()}-01") for x in args.months.split(",")] if args.months else None
+
+    charges = load_charges(args.csv_path, account_ids=account_ids, start_date=start_date)
+    rows, findings = run_backtests(charges, target_months=target_months)
+    report = markdown_report(rows, findings, sensitivity(charges, target_months=target_months))
     args.report.write_text(report, encoding="utf-8")
     print(report)
 

@@ -31,14 +31,24 @@ def normalize_merchant(value: str) -> str:
     return " ".join(value.split())
 
 
-def load_charges(csv_path: str | Path) -> list[Charge]:
-    """Load outgoing transactions from the public Monobank export in UAH."""
+def load_charges(
+    csv_path: str | Path,
+    account_ids: list[int] | None = None,
+    start_date: date | None = None,
+) -> list[Charge]:
+    """Load outgoing transactions from the Monobank export in UAH."""
     charges: list[Charge] = []
     with Path(csv_path).open(encoding="utf-8-sig", newline="") as source:
         for row in csv.DictReader(source):
             try:
+                if account_ids is not None:
+                    raw_acc = row.get("account_id")
+                    if raw_acc is None or int(raw_acc) not in account_ids:
+                        continue
                 amount = int(row["amount"])
                 occurred_on = datetime.fromisoformat(row["transaction_time"]).date()
+                if start_date is not None and occurred_on < start_date:
+                    continue
             except (KeyError, TypeError, ValueError):
                 continue
             if amount >= 0:

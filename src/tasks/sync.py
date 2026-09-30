@@ -159,7 +159,7 @@ def sync_transactions(self, account_id):
     now = datetime.now(tz=UTC)
 
     #  [small-fix]: let's sync from beginning of 2026 year in case of first sync
-    start_time = account.last_sync_time or datetime(2026, 1, 1, tzinfo=UTC)
+    start_time = account.last_sync_time or datetime(2024, 1, 1, tzinfo=UTC)
     if start_time.tzinfo is None:
         start_time = start_time.replace(tzinfo=UTC)
 

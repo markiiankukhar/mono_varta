@@ -2,12 +2,13 @@
 """
 Monthly financial PDF report — mocked data.
 
-Layout: 5 controlled sheets, each an explicit page.
+Layout: 6 controlled sheets, each an explicit page.
     1. Огляд місяця   — KPI, показники місяця, структура витрат
     2. Транзакції     — найдорожчі транзакції місяця
     3. Порівняння     — категорії проти середнього за пів року (один графік)
     4. Ритм витрат    — календар витрат і щоденна динаміка
     5. Темп і банки   — накопичувальна крива, банки, динаміка заощаджень
+    6. ML-аналітика   — прогноз на місяць, виявлені аномалії та підписки
 
 Usage:
     uv run python scripts/generate_monthly_report.py
@@ -90,8 +91,7 @@ def build_mock_data():
         day_amounts[day] = amount
 
     # Scale the generated series so it matches the category total exactly.
-    generated = sum(d["amount"] for d in daily)
-    factor = total_expenses / generated
+    factor = total_expenses / sum(d["amount"] for d in daily)
     for d in daily:
         d["amount"] = int(d["amount"] * factor)
         day_amounts[d["day"]] = d["amount"]
@@ -177,6 +177,38 @@ def build_mock_data():
     ]
     top_tx_total = sum(t["amount"] for t in top_transactions)
 
+    # ── ML Analytics: Forecasting, Anomalies, Subscriptions ──
+    forecast_months = ["Сер", "Вер", "Жов", "Лис", "Гру", "Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип"]
+    forecast_actuals = [
+        36400_00, 39200_00, 42100_00, 40800_00, 48300_00, 35700_00,
+        38200_00, 41500_00, 36800_00, 44100_00, prev_expenses, total_expenses,
+    ]
+    forecast_amount = 47850_00
+    forecast_delta = round((forecast_amount - total_expenses) / total_expenses * 100)
+
+    anomalies = [
+        {"merchant": "Zara", "category": "Одяг та взуття", "date": "12.07", "amount": 4180_00, "reason": "Сума чеку вища на 210% від звичної в категорії"},
+        {"merchant": "Медлаб Плюс", "category": "Здоров'я", "date": "17.07", "amount": 1420_00, "reason": "Рідкісний продавець із нетипово високим чеком"},
+        {"merchant": "Kyiv Food Market", "category": "Ресторани та кафе", "date": "19.07", "amount": 1050_00, "reason": "Чек у ресторані в 2.4 рази перевищує медіану"},
+        {"merchant": "Comfy", "category": "Інше", "date": "22.07", "amount": 980_00, "reason": "Незвичний час операції та підвищена сума для категорії"},
+        {"merchant": "WOG", "category": "Транспорт", "date": "16.07", "amount": 640_00, "reason": "Повторна заправка протягом одного дня"},
+        {"merchant": "Booking.com", "category": "Розваги", "date": "30.07", "amount": 620_00, "reason": "Транскордонна операція в нетиповий день тижня"},
+        {"merchant": "Multiplex", "category": "Розваги", "date": "27.07", "amount": 860_00, "reason": "Сума витрат на квитки суттєво перевищує середній рівень"},
+        {"merchant": "Сільпо", "category": "Продукти", "date": "26.07", "amount": 1860_00, "reason": "Аномальний чек продуктового кошика (в 3 рази вище норми)"},
+        {"merchant": "Rozetka", "category": "Інше", "date": "18.07", "amount": 1200_00, "reason": "Відхилення від типового цінового діапазону замовлень"},
+        {"merchant": "Glovo", "category": "Ресторани та кафе", "date": "21.07", "amount": 820_00, "reason": "Нічна доставка з чеком, вищим за 95-й процентиль"},
+    ]
+
+    subscriptions = [
+        {"merchant": "Netflix", "category": "Підписки", "cadence": "Щомісячно", "amount": 399_00, "status": "Активна"},
+        {"merchant": "Spotify", "category": "Підписки", "cadence": "Щомісячно", "amount": 219_00, "status": "Активна"},
+        {"merchant": "YouTube Premium", "category": "Підписки", "cadence": "Щомісячно", "amount": 149_00, "status": "Активна"},
+        {"merchant": "iCloud 2TB", "category": "Підписки", "cadence": "Щомісячно", "amount": 379_00, "status": "Активна"},
+        {"merchant": "ChatGPT Plus", "category": "Підписки", "cadence": "Щомісячно", "amount": 820_00, "status": "Активна"},
+        {"merchant": "GitHub Copilot", "category": "Підписки", "cadence": "Щомісячно", "amount": 410_00, "status": "Активна"},
+    ]
+    subscriptions_total = sum(s["amount"] for s in subscriptions)
+
     return {
         "user_name": "Олександр Петренко",
         "masked_pan": "•• 4829",
@@ -207,7 +239,9 @@ def build_mock_data():
         "cashback": 1245_00,
         "commissions": 87_00,
         "quiet_days_count": len(quiet_days),
+        "quiet_days": len(quiet_days),
         "quiet_streak": best,
+        "max_quiet_streak": best,
         "weekday_avg": weekday_avg,
         "weekend_avg": weekend_avg,
         "weekend_ratio": round(weekend_avg / weekday_avg, 1),
@@ -221,6 +255,13 @@ def build_mock_data():
         "savings_history": savings_history,
         "avg6_total": avg6_total,
         "avg6_delta": avg6_delta,
+        "forecast_months": forecast_months,
+        "forecast_actuals": forecast_actuals,
+        "forecast_amount": forecast_amount,
+        "forecast_delta": forecast_delta,
+        "anomalies": anomalies,
+        "subscriptions": subscriptions,
+        "subscriptions_total": subscriptions_total,
     }
 
 
@@ -522,6 +563,101 @@ TEMPLATE = """<!DOCTYPE html>
 
 </section>
 
+<!-- ══════════════════ 6 — ML-АНАЛІТИКА ТА ПІДПИСКИ ══════════════════ -->
+<section class="sheet sheet-analytics">
+    <div class="sheet-head">
+        <div class="brand">Розумна аналітика та підписки</div>
+        <div class="where">{{ month_name }}</div>
+    </div>
+
+    <!-- 1. Прогноз витрат -->
+    <div class="block">
+        <div class="band">Прогноз витрат на наступний місяць</div>
+        <div class="panel">
+            <div class="chart"><img src="data:image/png;base64,{{ forecast_chart }}"></div>
+            <div class="list">
+                <div class="row">
+                    <div class="k">Очікувані витрати на наступний місяць</div>
+                    <div class="v {{ 'neg' if forecast_delta > 0 else 'pos' }}">₴{{ forecast_amount|money }} · {{ '+' if forecast_delta > 0 else '' }}{{ forecast_delta }}% проти липня</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Топ-10 аномалій -->
+    <div class="block">
+        <div class="band">Виявлені аномальні витрати (ML Anomaly Detection)</div>
+        <div class="panel">
+            <table>
+                <colgroup>
+                    <col style="width:5%"><col style="width:24%"><col style="width:20%">
+                    <col style="width:9%"><col style="width:14%"><col style="width:28%">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th>№</th>
+                        <th>Продавець</th>
+                        <th>Категорія</th>
+                        <th>Дата</th>
+                        <th class="num">Сума</th>
+                        <th>Причина виявлення</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for a in anomalies %}
+                    <tr>
+                        <td class="muted">{{ loop.index }}</td>
+                        <td><strong>{{ a.merchant }}</strong></td>
+                        <td class="muted">{{ a.category }}</td>
+                        <td class="muted">{{ a.date }}</td>
+                        <td class="num neg">₴{{ a.amount|money }}</td>
+                        <td class="muted">{{ a.reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 3. Підписки та регулярні платежі -->
+    <div class="block">
+        <div class="band">ПІДПИСКИ ТА РЕГУЛЯРНІ ПЛАТЕЖІ</div>
+        <div class="panel">
+            <table>
+                <colgroup>
+                    <col style="width:34%"><col style="width:24%">
+                    <col style="width:18%"><col style="width:10%"><col style="width:14%">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th>Сервіс</th>
+                        <th>Категорія</th>
+                        <th>Періодичність</th>
+                        <th>Статус</th>
+                        <th class="num">Сума</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in subscriptions %}
+                    <tr>
+                        <td><strong>{{ s.merchant }}</strong></td>
+                        <td class="muted">{{ s.category }}</td>
+                        <td class="muted">{{ s.cadence }}</td>
+                        <td class="pos">{{ s.status }}</td>
+                        <td class="num">₴{{ s.amount|money }}</td>
+                    </tr>
+                    {% endfor %}
+                    <tr class="total">
+                        <td colspan="4">Разом регулярних підписок на місяць</td>
+                        <td class="num">₴{{ subscriptions_total|money }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</section>
+
 </body>
 </html>"""
 
@@ -560,6 +696,12 @@ def main():
             [s["amount"] for s in data["savings_history"]],
             [s["label"] for s in data["savings_history"]],
             size=(8.0, 1.7),
+        ),
+        "forecast_chart": T.chart_next_month_forecast(
+            data["forecast_months"],
+            data["forecast_actuals"],
+            data["forecast_amount"],
+            size=(8.6, 1.85),
         ),
     }
 

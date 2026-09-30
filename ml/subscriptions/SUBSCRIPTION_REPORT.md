@@ -4,23 +4,23 @@ A holdout month is predicted from all prior transactions. Because the export has
 
 | Test | Holdout | Algorithm | Predictions | Holdout charges | Matches | Precision | Recall | Amount MAE (UAH) | Date MAE (days) |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 2026-06 | 6A_rule_heuristic | 0 | 21 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
-| 1 | 2026-06 | 6B_interval_statistics | 4 | 21 | 2 | 50.0% | 9.5% | 104.47 | 5.00 |
-| 1 | 2026-06 | 6D_dbscan | 0 | 21 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
-| 2 | 2026-07 | 6A_rule_heuristic | 0 | 15 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
-| 2 | 2026-07 | 6B_interval_statistics | 4 | 15 | 2 | 50.0% | 13.3% | 33.32 | 14.50 |
-| 2 | 2026-07 | 6D_dbscan | 0 | 15 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
-| 3 | 2026-08 | 6A_rule_heuristic | 0 | 13 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
-| 3 | 2026-08 | 6B_interval_statistics | 6 | 13 | 1 | 16.7% | 7.7% | 20.00 | 13.00 |
-| 3 | 2026-08 | 6D_dbscan | 0 | 13 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
+| 1 | 2026-05 | 6A_rule_heuristic | 0 | 15 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
+| 1 | 2026-05 | 6B_interval_statistics | 6 | 15 | 1 | 16.7% | 6.7% | 0.68 | 0.00 |
+| 1 | 2026-05 | 6D_dbscan | 1 | 15 | 1 | 100.0% | 6.7% | 0.51 | 0.00 |
+| 2 | 2026-06 | 6A_rule_heuristic | 0 | 21 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
+| 2 | 2026-06 | 6B_interval_statistics | 6 | 21 | 3 | 50.0% | 14.3% | 71.01 | 12.00 |
+| 2 | 2026-06 | 6D_dbscan | 0 | 21 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
+| 3 | 2026-07 | 6A_rule_heuristic | 0 | 15 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
+| 3 | 2026-07 | 6B_interval_statistics | 5 | 15 | 2 | 40.0% | 13.3% | 6.92 | 17.00 |
+| 3 | 2026-07 | 6D_dbscan | 0 | 15 | 0 | 0.0% | 0.0% | 0.00 | 0.00 |
 
 ## Three-test average
 
 | Algorithm | Precision | Recall | Amount MAE (UAH) | Date MAE (days) |
 |---|---:|---:|---:|---:|
 | 6A_rule_heuristic | 0.0% | 0.0% | 0.00 | 0.00 |
-| 6B_interval_statistics | 38.9% | 10.2% | 52.60 | 10.83 |
-| 6D_dbscan | 0.0% | 0.0% | 0.00 | 0.00 |
+| 6B_interval_statistics | 35.6% | 11.4% | 26.20 | 9.67 |
+| 6D_dbscan | 33.3% | 2.2% | 0.17 | 0.00 |
 
 ## Conclusion
 

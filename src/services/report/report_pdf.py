@@ -1,7 +1,7 @@
 """PDF generation service for monthly reports.
 
 Takes the aggregated data dict (from ReportDataService) and renders it
-into a 5-page PDF using WeasyPrint + Jinja2 + matplotlib charts.
+into a 6-page PDF using WeasyPrint + Jinja2 + matplotlib charts.
 """
 
 from jinja2 import Environment
@@ -20,52 +20,6 @@ class ReportPdfService:
     """
 
     def generate(self, data: dict) -> bytes:
-        """Render the full monthly report as a PDF.
-
-        Args:
-            data: Dict returned by ReportDataService.build().
-                  Must contain all keys the template expects.
-
-        Returns:
-            PDF file content as bytes.
-
-        Steps:
-        1. Call _build_charts(data) → dict of chart_name → base64 PNG.
-           Each key here becomes a template variable (see the chart_name →
-           template-variable contract documented on _build_charts).
-        2. Set up a Jinja Environment with autoescape and register the custom
-           filters the template relies on:
-             - "money"  → T.money(v)        (kopiykas → grouped UAH, 0 decimals)
-             - "money2" → T.money(v, 2)     (same, 2 decimals)
-             - "days"   → T.plural_days     (Ukrainian plural of "день")
-           The filters must be registered BEFORE from_string(TEMPLATE), otherwise
-           the template fails to compile.
-        3. Render the HTML template. The render context is the union of:
-             - **data      → every key ReportDataService.build() produced,
-             - **charts    → the base64 PNGs from step 1,
-             - palette colors from report_theme (T.TEAL_900, T.CLAY, ...) so the
-               inline template styling matches the chart colors.
-        4. Build the WeasyPrint document from the HTML string, passing the shared
-           stylesheet: CSS(string=T.base_css(footer_label)). base_css injects the
-           @page footer/pagination and all component styles.
-        5. Call document.write_pdf() and return the raw bytes (ready to upload to
-           MinIO or attach to an email — no temp file needed).
-
-        Note on page count: when data has no comparison baseline (the user's
-        first report), the template omits the "Порівняння" page, so the PDF is
-        4 pages instead of 5. generate() itself does not branch on this — the
-        template handles it from the presence/absence of comparison data.
-        """
-        # TODO: implement
-        # charts = self._build_charts(data)
-        # env = Environment(autoescape=True)
-        # env.filters["money"] = lambda v: T.money(v)
-        # env.filters["money2"] = lambda v: T.money(v, 2)
-        # env.filters["days"] = T.plural_days
-        # html = env.from_string(TEMPLATE).render(**data, **charts, ...)
-        # document = HTML(string=html).render(stylesheets=[CSS(string=T.base_css(...))])
-        # return document.write_pdf()
-        """Render the full monthly report as a PDF."""
         """Render the full monthly report as a PDF."""
         # 1. Будуємо графіки у форматі Base64
         charts = self._build_charts(data)
@@ -88,7 +42,6 @@ class ReportPdfService:
 
         # Отримуємо списки з data
         categories = data.get("categories") or []
-        top_transactions = data.get("top_transactions") or []
         savings_history = data.get("savings_history") or []
 
         # Формуємо топову категорію, якщо вона відсутня або None
@@ -118,6 +71,12 @@ class ReportPdfService:
             "avg6_delta": data.get("avg6_delta", 0),
             "jars_total": data.get("jars_total", 0),
             "history_len": len(savings_history),
+            "forecast_amount": data.get("forecast_amount", 0),
+            "forecast_delta": data.get("forecast_delta", 0),
+            "anomalies": data.get("anomalies") or [],
+            "subscriptions": data.get("subscriptions") or [],
+            "subscriptions_total": data.get("subscriptions_total")
+            or sum(s.get("amount", 0) for s in (data.get("subscriptions") or [])),
         }
 
         html = env.from_string(TEMPLATE).render(**context)
@@ -138,49 +97,6 @@ class ReportPdfService:
         return document.write_pdf()
 
     def _build_charts(self, data: dict) -> dict[str, str]:
-        """Generate all chart images as base64-encoded PNGs.
-
-        Returns:
-            Dict mapping chart name to base64 string, e.g.:
-            {
-                "donut": "iVBORw0K...",
-                "daily_chart": "iVBORw0K...",
-                "cumulative_chart": "...",
-                "calendar_chart": "...",
-                "dumbbell_chart": "...",
-                "savings_chart": "...",
-            }
-
-        chart_name → template-variable → report page contract:
-        Each returned key is passed to the template as a same-named variable and
-        rendered as an <img> on exactly one page. Keep these names in sync with
-        the {{ ... }} references in TEMPLATE.
-
-            "donut"            → Page 1 «Огляд» — expense-structure donut
-            "dumbbell_chart"   → Page 3 «Порівняння» — per-category current vs
-                                 baseline (only when a baseline exists)
-            "calendar_chart"   → Page 4 «Ритм витрат» — month heatmap
-            "daily_chart"      → Page 4 «Ритм витрат» — daily bars + moving avg
-            "cumulative_chart" → Page 5 «Темп витрат» — cumulative curve
-            "savings_chart"    → Page 5 «Темп витрат» — savings sparkline
-
-        Steps (each reads from the `data` dict and returns a base64 PNG):
-        1. T.chart_donut(data["categories"], "за місяць") → donut
-        2. T.chart_daily_bars(days, amounts, weekend_flags, moving_avg) → daily_chart
-           (days/amounts/weekend_flags come from data["daily"];
-            moving_avg from data["moving_avg"])
-        3. T.chart_area(days, series) → cumulative_chart
-           (series built from data["cum_current"] / data["cum_prev"])
-        4. T.chart_calendar_heatmap(year, month, day_amounts) → calendar_chart
-           (day_amounts from data["day_amounts"])
-        5. T.chart_category_dumbbell(labels, current, baseline) → dumbbell_chart
-           (skip when data has no comparison baseline — first report)
-        6. T.chart_sparkline(savings_values, labels) → savings_chart
-           (from data["savings_history"])
-        7. Return all charts in a single dict; generate() splats it into the
-           template render context.
-        """
-        # TODO: implement
         """Generate all chart images as base64-encoded PNGs."""
         daily_data = data.get("daily", [])
         days = [d["day"] for d in daily_data]
@@ -204,7 +120,7 @@ class ReportPdfService:
             })
 
         # Цей місяць (якщо є)
-        cum_curr = data.get("cum_current", [])
+        cum_curr = data.get("cum_curr", data.get("cum_current", []))
         if cum_curr and days_count > 0:
             cum_series.append({
                 "label": "Цей місяць",
@@ -258,6 +174,12 @@ class ReportPdfService:
                 savings_labels,
                 size=(8.0, 1.7),
             ),
+            "forecast_chart": T.chart_next_month_forecast(
+                data.get("forecast_months", []),
+                data.get("forecast_actuals", []),
+                data.get("forecast_amount", 0),
+                size=(8.6, 1.85),
+            ),
         }
 
         # 4. Графік-гантель (dumbbell_chart) — за наявності базової лінії
@@ -272,34 +194,7 @@ class ReportPdfService:
 
         return charts
 
-# ─── HTML Template ───────────────────────────────────────────────────────────
-# The Jinja2 template string below is the single source of the report layout.
-# It is the SAME template used by the prototype script
-# scripts/generate_monthly_report.py; the only difference is that here the
-# render context comes from real DB aggregations (ReportDataService.build())
-# instead of the script's hard-coded mock data.
-#
-# Page layout (each top-level .sheet block is one printed page):
-#   Page 1: Огляд — masthead, 4 KPI tiles, показники місяця, структура витрат
-#           (donut + category table). Uses: {{ donut }}, {{ categories }}, KPIs.
-#   Page 2: Найдорожчі транзакції — top-20 expenses table with a totals row.
-#           Uses: {{ top_transactions }}.
-#   Page 3: Порівняння з середнім за пів року — full-page dumbbell chart.
-#           Uses: {{ dumbbell_chart }}. Rendered ONLY when a comparison baseline
-#           exists; the first-ever report skips this page (→ 4-page PDF).
-#   Page 4: Ритм витрат — calendar heatmap + daily bars with moving average.
-#           Uses: {{ calendar_chart }}, {{ daily_chart }}.
-#   Page 5: Темп витрат і накопичення — cumulative curve (vs prev month), jars,
-#           savings sparkline. Uses: {{ cumulative_chart }}, {{ jars }},
-#           {{ savings_chart }}.
-#
-# Filters available inside the template (registered in generate()):
-#   value|money, value|money2, count|days.
-#
-# TODO (Milestone 1, step 1.3): Copy the TEMPLATE string verbatim from
-#       scripts/generate_monthly_report.py into the assignment below. It should
-#       be byte-for-byte identical to the script's template — only the data
-#       source changes (real DB vs. mocked values).
+
 TEMPLATE = """<!DOCTYPE html>
 <html lang="uk">
 <head><meta charset="UTF-8"></head>
@@ -592,6 +487,109 @@ TEMPLATE = """<!DOCTYPE html>
         <div class="panel">
             <div class="chart"><img src="data:image/png;base64,{{ savings_chart }}"></div>
             <div class="legend">Заощадження за останні {{ history_len }} місяців, ₴</div>
+        </div>
+    </div>
+
+</section>
+
+<!-- ══════════════════ 6 — ML-АНАЛІТИКА ТА ПІДПИСКИ ══════════════════ -->
+<section class="sheet sheet-analytics">
+    <div class="sheet-head">
+        <div class="brand">Розумна аналітика та підписки</div>
+        <div class="where">{{ month_name }}</div>
+    </div>
+
+    <!-- 1. Прогноз витрат -->
+    <div class="block">
+        <div class="band">Прогноз витрат на наступний місяць</div>
+        <div class="panel">
+            <div class="chart"><img src="data:image/png;base64,{{ forecast_chart }}"></div>
+            <div class="list">
+                <div class="row">
+                    <div class="k">Очікувані витрати на наступний місяць</div>
+                    <div class="v {{ 'neg' if forecast_delta > 0 else 'pos' }}">₴{{ forecast_amount|money }} · {{ '+' if forecast_delta > 0 else '' }}{{ forecast_delta }}% проти поточного місяця</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Топ-10 аномалій -->
+    <div class="block">
+        <div class="band">Виявлені аномальні витрати (ML Anomaly Detection)</div>
+        <div class="panel">
+            <table>
+                <colgroup>
+                    <col style="width:5%"><col style="width:24%"><col style="width:20%">
+                    <col style="width:9%"><col style="width:14%"><col style="width:28%">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th>№</th>
+                        <th>Продавець</th>
+                        <th>Категорія</th>
+                        <th>Дата</th>
+                        <th class="num">Сума</th>
+                        <th>Причина виявлення</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for a in anomalies %}
+                    <tr>
+                        <td class="muted">{{ loop.index }}</td>
+                        <td><strong>{{ a.merchant }}</strong></td>
+                        <td class="muted">{{ a.category }}</td>
+                        <td class="muted">{{ a.date }}</td>
+                        <td class="num neg">₴{{ a.amount|money }}</td>
+                        <td class="muted">{{ a.reason }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="6" class="muted" style="text-align:center;">Аномальних витрат у цьому місяці не виявлено</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 3. Підписки та регулярні платежі -->
+    <div class="block">
+        <div class="band">ПІДПИСКИ ТА РЕГУЛЯРНІ ПЛАТЕЖІ</div>
+        <div class="panel">
+            <table>
+                <colgroup>
+                    <col style="width:34%"><col style="width:24%">
+                    <col style="width:18%"><col style="width:10%"><col style="width:14%">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th>Сервіс</th>
+                        <th>Категорія</th>
+                        <th>Періодичність</th>
+                        <th>Статус</th>
+                        <th class="num">Сума</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in subscriptions %}
+                    <tr>
+                        <td><strong>{{ s.merchant }}</strong></td>
+                        <td class="muted">{{ s.category }}</td>
+                        <td class="muted">{{ s.cadence }}</td>
+                        <td class="pos">{{ s.status }}</td>
+                        <td class="num">₴{{ s.amount|money }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5" class="muted" style="text-align:center;">Регулярних підписок у цьому місяці не виявлено</td>
+                    </tr>
+                    {% endfor %}
+                    <tr class="total">
+                        <td colspan="4">Разом регулярних підписок на місяць</td>
+                        <td class="num">₴{{ subscriptions_total|money }}</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
 
