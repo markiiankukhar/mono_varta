@@ -9,7 +9,8 @@ import pytest
 from src import create_app
 from src.config import TestingConfig
 from src.database import db as _db
-
+import fakeredis
+from src.services.auth_service import AuthService
 
 @pytest.fixture(scope="session")
 def app():
@@ -67,6 +68,7 @@ def session(db):
         def test_something(session):
             user = UserFactory()  # auto-committed to this session
     """
+    db.session.expire_on_commit = False
     from tests.factories import AccountFactory, JarFactory, TransactionFactory, UserFactory
 
     # Bind each factory to the current test session
@@ -75,6 +77,40 @@ def session(db):
 
     return db.session
 
+
+@pytest.fixture(autouse=True)
+def mock_redis(app):
+    """Overrides real Redis with an in-memory fake for all tests."""
+    # Створюємо фейковий клієнт
+    fake_redis_client = fakeredis.FakeRedis(decode_responses=True)
+
+    # Підміняємо реальний redis у нашому тестовому Flask-додатку
+    app.redis = fake_redis_client
+
+    # Повертаємо клієнт (на випадок, якщо якийсь тест захоче перевірити його стан напряму)
+    yield fake_redis_client
+
+    # Очищаємо фейкову базу після тесту
+    fake_redis_client.flushall()
+
+
+@pytest.fixture(scope="function")
+def auth_headers(app):
+    """Generate headers with a valid JWT access token for a given user.
+
+    Usage in test:
+        def test_something(client, auth_headers, session):
+            user = UserFactory()
+            headers = auth_headers(user.id)
+            response = client.get(f"/api/users/{user.id}", headers=headers)
+    """
+
+    def _create_headers(user_id: int) -> dict:
+        auth_service = AuthService(app.redis)
+        tokens = auth_service.create_token_pair(user_id)
+        return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    return _create_headers
 
 # ─── AUTH FIXTURES ────────────────────────────────────────────────────────────
 # TODO [AUTH]: Uncomment these after implementing AuthService and jwt_required.

@@ -1,26 +1,27 @@
 """Tests for user API endpoints (/api/users).
 
-Fully implemented: GET /api/users/{id}
-Stubs: POST, PATCH, DELETE
+Fully implemented: GET, PATCH, DELETE /api/users/{id}
 """
 
 import pytest
 
+from src.models import User, Account, Jar
 from tests.factories import AccountFactory, JarFactory, UserFactory
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# GET /api/users/{id} — Full test coverage
-# ═══════════════════════════════════════════════════════════════════════════════
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# GET /api/users/{id}
+# ═══════════════════════════════════════════════════════════════════════════════
 
 class TestGetUser:
     """Tests for GET /api/users/{id} endpoint."""
 
-    def test_get_user_returns_profile(self, client, session):
+    def test_get_user_returns_profile(self, client, session, auth_headers):
         """Should return user data with correct fields."""
         user = UserFactory(first_name="Olena", last_name="Shevchenko", email="olena@test.com")
+        headers = auth_headers(user.id)
 
-        response = client.get(f"/api/users/{user.id}")
+        response = client.get(f"/api/users/{user.id}", headers=headers)
 
         assert response.status_code == 200
         data = response.get_json()["data"]
@@ -29,13 +30,14 @@ class TestGetUser:
         assert data["first_name"] == "Olena"
         assert data["last_name"] == "Shevchenko"
 
-    def test_get_user_includes_accounts_and_jars(self, client, session):
+    def test_get_user_includes_accounts_and_jars(self, client, session, auth_headers):
         """Should include user's accounts and jars in the response."""
         user = UserFactory()
         AccountFactory(user=user, account_id="acc_main", type="black", currency_code=980)
         JarFactory(user=user, title="Відпустка", goal=5000000)
 
-        response = client.get(f"/api/users/{user.id}")
+        headers = auth_headers(user.id)
+        response = client.get(f"/api/users/{user.id}", headers=headers)
 
         assert response.status_code == 200
         data = response.get_json()["data"]
@@ -44,103 +46,108 @@ class TestGetUser:
         assert len(data["jars"]) == 1
         assert data["jars"][0]["title"] == "Відпустка"
 
-    def test_get_user_not_found(self, client, session):
-        """Should return 404 when user does not exist."""
-        response = client.get("/api/users/9999")
-
-        assert response.status_code == 404
-
-    def test_get_user_does_not_include_other_users_data(self, client, session):
-        """Should only return accounts/jars for the requested user, not others."""
+    def test_get_user_forbidden(self, client, session, auth_headers):
+        """Should return 403 when trying to access another user's profile."""
         user1 = UserFactory()
         user2 = UserFactory()
-        AccountFactory(user=user1, account_id="user1_acc")
-        AccountFactory(user=user2, account_id="user2_acc")
 
-        response = client.get(f"/api/users/{user1.id}")
+        # Авторизуємось як user1, але запитуємо профіль user2
+        headers = auth_headers(user1.id)
+        response = client.get(f"/api/users/{user2.id}", headers=headers)
 
-        data = response.get_json()["data"]
-        assert len(data["accounts"]) == 1
-        assert data["accounts"][0]["account_id"] == "user1_acc"
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# POST /api/users — Stubs
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-class TestCreateUser:
-    """Tests for POST /api/users endpoint.
-
-    This endpoint validates a Monobank token, fetches client info,
-    and creates the user with accounts/jars.
-    Tests should mock MonobankService to avoid real API calls.
-    """
-
-    @pytest.mark.skip(reason="Not implemented yet — requires MonobankService mock")
-    def test_create_user_with_valid_token(self, client, session):
-        """Should create user with accounts and jars from Monobank response."""
-        # TODO: Mock current_app.monobank.get_client_info() and get_statements()
-        # TODO: Assert user, accounts, jars created correctly
-        pass
-
-    @pytest.mark.skip(reason="Not implemented yet")
-    def test_create_user_validation_errors(self, client, session):
-        """Should return 400 when required fields (email, mono_token) are missing."""
-        # TODO: POST with missing fields → 400 VALIDATION_ERROR
-        pass
-
-    @pytest.mark.skip(reason="Not implemented yet")
-    def test_create_user_duplicate_email(self, client, session):
-        """Should return 409 when email already exists."""
-        # TODO: Create user, try creating another with same email → 409 CONFLICT
-        pass
+        # Перевірка middleware @owner_required
+        assert response.status_code == 403
+        assert response.get_json()["error"]["code"] == "FORBIDDEN"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# PATCH /api/users/{id} — Stubs
+# PATCH /api/users/{id}
 # ═══════════════════════════════════════════════════════════════════════════════
-
 
 class TestUpdateUser:
-    """Tests for PATCH /api/users/{id} endpoint.
+    """Tests for PATCH /api/users/{id} endpoint."""
 
-    Partially updates user fields (first_name, last_name, email).
-    """
-
-    @pytest.mark.skip(reason="Not implemented yet")
-    def test_update_user_fields(self, client, session):
+    def test_update_user_fields(self, client, session, auth_headers):
         """Should update provided fields and leave others unchanged."""
-        # TODO: Create user, PATCH with {"first_name": "New"}, assert change
-        pass
+        user = UserFactory(first_name="Old", last_name="Name", email="old@example.com")
+        headers = auth_headers(user.id)
 
-    @pytest.mark.skip(reason="Not implemented yet")
-    def test_update_user_not_found(self, client, session):
-        """Should return 404 when user does not exist."""
-        # TODO: PATCH /api/users/9999 → 404
-        pass
+        response = client.patch(f"/api/users/{user.id}", headers=headers, json={"first_name": "New"})
+
+        assert response.status_code == 200
+        data = response.get_json()["data"]
+        assert data["first_name"] == "New"
+        assert data["last_name"] == "Name"
+        assert data["email"] == "old@example.com"
+
+        db_user = session.get(User, user.id)
+        assert db_user.first_name == "New"
+
+    def test_update_user_invalid_email(self, client, session, auth_headers):
+        """Should return 400 for invalid email format."""
+        user = UserFactory(email="valid@example.com")
+        headers = auth_headers(user.id)
+
+        response = client.patch(f"/api/users/{user.id}", headers=headers, json={"email": "invalid-email"})
+
+        assert response.status_code == 400
+        assert response.get_json()["error"]["code"] == "VALIDATION_ERROR"
+
+        db_user = session.get(User, user.id)
+        assert db_user.email == "valid@example.com"
+
+    def test_update_user_duplicate_email(self, client, session, auth_headers):
+        """Should return 409 if new email belongs to someone else."""
+        user1 = UserFactory(email="user1@example.com")
+        user2 = UserFactory(email="user2@example.com")
+        headers = auth_headers(user1.id)
+
+        response = client.patch(f"/api/users/{user1.id}", headers=headers, json={"email": "user2@example.com"})
+
+        assert response.status_code == 409
+        assert response.get_json()["error"]["code"] == "CONFLICT"
+
+    def test_update_user_forbidden(self, client, session, auth_headers):
+        """Should return 403 when trying to update another user."""
+        user1 = UserFactory()
+        user2 = UserFactory()
+        headers = auth_headers(user1.id)
+
+        response = client.patch(f"/api/users/{user2.id}", headers=headers, json={"first_name": "Hacked"})
+
+        assert response.status_code == 403
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# DELETE /api/users/{id} — Stubs
+# DELETE /api/users/{id}
 # ═══════════════════════════════════════════════════════════════════════════════
-
 
 class TestDeleteUser:
-    """Tests for DELETE /api/users/{id} endpoint.
+    """Tests for DELETE /api/users/{id} endpoint."""
 
-    Deletes user and all related data (accounts, jars, transactions).
-    """
+    def test_delete_user_and_related_data(self, client, session, auth_headers):
+        """Should delete user and cascade to accounts, jars."""
+        user = UserFactory()
+        account = AccountFactory(user=user)
+        jar = JarFactory(user=user)
 
-    @pytest.mark.skip(reason="Not implemented yet")
-    def test_delete_user_and_related_data(self, client, session):
-        """Should delete user and cascade to accounts, jars, transactions."""
-        # TODO: Create user with accounts/jars/transactions
-        # TODO: DELETE, verify all related records are gone
-        pass
+        assert session.get(User, user.id) is not None
 
-    @pytest.mark.skip(reason="Not implemented yet")
-    def test_delete_user_not_found(self, client, session):
-        """Should return 404 when user does not exist."""
-        # TODO: DELETE /api/users/9999 → 404
-        pass
+        headers = auth_headers(user.id)
+        response = client.delete(f"/api/users/{user.id}", headers=headers)
+
+        assert response.status_code == 200
+
+        assert session.get(User, user.id) is None
+        assert session.get(Account, account.id) is None
+        assert session.get(Jar, jar.id) is None
+
+    def test_delete_user_forbidden(self, client, session, auth_headers):
+        """Should return 403 when trying to delete another user."""
+        user1 = UserFactory()
+        user2 = UserFactory()
+        headers = auth_headers(user1.id)
+
+        response = client.delete(f"/api/users/{user2.id}", headers=headers)
+
+        assert response.status_code == 403

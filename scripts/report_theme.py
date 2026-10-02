@@ -14,6 +14,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.path import Path as MatplotlibPath
 
 matplotlib.use("Agg")
 
@@ -75,6 +76,11 @@ def plural_days(n: int) -> str:
 
 
 def setup_matplotlib():
+    # Matplotlib 3.10 on Python 3.14 recursively deep-copies the immutable
+    # marker Path while constructing tick labels. Returning the same immutable
+    # object is equivalent and keeps the report renderer compatible with the
+    # interpreter currently used by this project.
+    MatplotlibPath.__deepcopy__ = lambda self, memo: self
     plt.rcParams.update(
         {
             "font.family": "DejaVu Sans",
@@ -323,6 +329,47 @@ def chart_sparkline(values, labels, size=(4.4, 2.0)):
     ax.set_xticklabels(labels, fontsize=7)
     ax.set_ylim(0, max(vals) * 1.3)
     ax.yaxis.set_visible(False)
+    return fig_to_base64(fig)
+
+
+def chart_next_month_forecast(months, actual_amounts, forecast_amount, size=(8.6, 1.85)):
+    """Render 12 observed monthly totals and one clearly marked forecast.
+
+    Amounts are kopiykas, matching the report data contract.  Production code
+    only needs to supply the same ``months``, ``actual_amounts`` and
+    ``forecast_amount`` values from the forecasting service.
+    """
+    setup_matplotlib()
+    fig, ax = plt.subplots(figsize=size)
+
+    labels = list(months) + ["Прогноз"]
+    values = [amount / 100 for amount in actual_amounts] + [forecast_amount / 100]
+    observed_count = len(actual_amounts)
+    colors = [TEAL_700] * observed_count + [CLAY]
+
+    _hairline_y(ax, values)
+    bars = ax.bar(range(len(values)), values, color=colors, width=0.64, zorder=2)
+    # The hatch remains distinguishable in greyscale printouts as well as by colour.
+    bars[-1].set_hatch("//")
+    bars[-1].set_edgecolor(INK)
+    bars[-1].set_linewidth(0.45)
+
+    forecast_x = len(values) - 1
+    ax.annotate(
+        "прогноз",
+        xy=(forecast_x, values[-1]),
+        xytext=(forecast_x, values[-1] + max(values) * 0.12),
+        ha="center",
+        fontsize=6.8,
+        color=CLAY,
+        fontweight="bold",
+        arrowprops={"arrowstyle": "-", "color": CLAY, "linewidth": 0.8},
+    )
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, fontsize=7.0)
+    ax.set_ylim(0, max(values) * 1.28 if values else 1)
+    ax.yaxis.set_visible(False)
+    ax.tick_params(axis="x", length=0, pad=3)
     return fig_to_base64(fig)
 
 
@@ -609,4 +656,15 @@ def base_css(footer_label: str) -> str:
     .list .row:last-child {{ border-bottom: none; }}
     .list .row .k {{ flex: 1 1 auto; color: {INK_SOFT}; padding-right: 8px; }}
     .list .row .v {{ flex: 0 0 auto; font-weight: 700; }}
+
+    /* ─── Sheet Analytics (compact layout to fit ML blocks on page 6) ─── */
+    .sheet-analytics .sheet-head {{ margin-bottom: 8px; padding-bottom: 5px; }}
+    .sheet-analytics .block {{ margin-bottom: 8px; }}
+    .sheet-analytics .band {{ margin-bottom: 4px; padding: 3px 6px; font-size: 7.0pt; letter-spacing: 0.16em; }}
+    .sheet-analytics .panel {{ padding: 6px 9px; margin-bottom: 0; }}
+    .sheet-analytics .divider {{ margin: 3px 0; }}
+    .sheet-analytics .legend {{ margin-top: 2px; font-size: 6.4pt; }}
+    .sheet-analytics .list .row {{ padding: 3px 0; font-size: 7.6pt; }}
+    .sheet-analytics table thead th {{ font-size: 7.0pt; padding: 3.5px 5px; }}
+    .sheet-analytics table tbody td {{ font-size: 7.6pt; padding: 3.5px 5px; line-height: 1.35; }}
     """

@@ -38,9 +38,11 @@ celeryd.pid
 *.db
 
 # Generated reports
-reports/
+/reports/
+!ml/reports/
 
 # uv
 .python-version
 
 celerybeat-schedule*
+.aider*
