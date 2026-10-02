@@ -65,7 +65,7 @@ class EmailService:
         5. Send the message.
         6. Log success.
         """
-        # TODO: implement
+        # T: implement
         """Send a monthly report PDF via email."""
         # 1. Читаємо налаштування з Flask app.config (з дефолтними значеннями)
         config = current_app.config
